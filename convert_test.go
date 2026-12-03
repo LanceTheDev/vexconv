@@ -1,0 +1,372 @@
+package vexconv
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	cdx "github.com/CycloneDX/cyclonedx-go"
+	"github.com/openvex/go-vex/pkg/vex"
+)
+
+func TestMapStatus(t *testing.T) {
+	tests := []struct {
+		in     vex.Status
+		want   cdx.ImpactAnalysisState
+		wantOK bool
+	}{
+		{vex.StatusNotAffected, cdx.IASNotAffected, true},
+		{vex.StatusFixed, cdx.IASResolved, true},
+		{vex.StatusAffected, cdx.IASExploitable, true},
+		{vex.StatusUnderInvestigation, cdx.IASInTriage, true},
+		{"", "", false},
+		{"NOT_AFFECTED", "", false}, // OpenVEX statuses are lowercase; no case folding
+		{"unknown", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := mapStatus(tt.in)
+		if got != tt.want || ok != tt.wantOK {
+			t.Errorf("mapStatus(%q) = (%q, %v), want (%q, %v)", tt.in, got, ok, tt.want, tt.wantOK)
+		}
+	}
+}
+
+func TestSourceFor(t *testing.T) {
+	byPrefix := DefaultOptions().SourceByIDPrefix
+	tests := []struct {
+		id   string
+		want string // source name; "" means nil
+	}{
+		{"CVE-2025-15558", "NVD"},
+		{"GHSA-xxxx-yyyy-zzzz", "GITHUB"},
+		{"OSV-2025-1", ""},     // prefix not in the map
+		{"cve-2025-15558", ""}, // exact lookup, keys are upper case
+		{"CVE", ""},            // no "-"
+		{"", ""},
+	}
+	for _, tt := range tests {
+		got := sourceFor(tt.id, byPrefix)
+		switch {
+		case tt.want == "" && got != nil:
+			t.Errorf("sourceFor(%q) = %+v, want nil", tt.id, *got)
+		case tt.want != "" && (got == nil || got.Name != tt.want):
+			t.Errorf("sourceFor(%q) = %+v, want Name %q", tt.id, got, tt.want)
+		}
+	}
+
+	// An empty value in the map means "no source" as well.
+	if got := sourceFor("CVE-2025-15558", map[string]string{"CVE": ""}); got != nil {
+		t.Errorf("sourceFor with empty map value = %+v, want nil", *got)
+	}
+}
+
+// docWith builds a document with one statement per product list. Each id
+// becomes a top-level product.
+func docWith(products ...[]string) *vex.VEX {
+	doc := &vex.VEX{}
+	for _, ids := range products {
+		var stmt vex.Statement
+		for _, id := range ids {
+			stmt.Products = append(stmt.Products, vex.Product{Component: vex.Component{ID: id}})
+		}
+		doc.Statements = append(doc.Statements, stmt)
+	}
+	return doc
+}
+
+func TestFindImage(t *testing.T) {
+	dhi := []string{
+		"pkg:docker/dhi/traefik",
+		"pkg:oci/dhi.io%2Ftraefik",
+		"pkg:oci/traefik?repository_url=dhi.io",
+		"pkg:golang/github.com/docker/cli@29.8.1%2Bincompatible",
+	}
+	digest := "pkg:oci/traefik@sha256%3Aaaa?repository_url=dhi.io"
+
+	tests := []struct {
+		name    string
+		doc     *vex.VEX
+		types   []string
+		want    imageRef
+		wantErr error
+	}{
+		{"DHI forms, oci preferred", docWith(dhi, dhi), []string{"oci", "docker"},
+			imageRef{Name: "dhi.io/traefik", Purl: "pkg:oci/dhi.io%2Ftraefik"}, nil},
+		{"DHI forms, docker preferred", docWith(dhi), []string{"docker", "oci"},
+			imageRef{Name: "dhi/traefik", Purl: "pkg:docker/dhi/traefik"}, nil},
+		{"docker fallback when no oci", docWith([]string{"pkg:docker/dhi/traefik"}), []string{"oci", "docker"},
+			imageRef{Name: "dhi/traefik", Purl: "pkg:docker/dhi/traefik"}, nil},
+		{"digest from a later statement wins", docWith(dhi, []string{digest}), []string{"oci"},
+			imageRef{Name: "dhi.io/traefik", Version: "sha256:aaa", Purl: digest}, nil},
+		{"different oci names", docWith(dhi, []string{"pkg:oci/dhi.io%2Fnginx"}), []string{"oci", "docker"},
+			imageRef{}, ErrMultipleImages},
+		{"different digests", docWith([]string{digest}, []string{"pkg:oci/traefik@sha256%3Abbb?repository_url=dhi.io"}), []string{"oci"},
+			imageRef{}, ErrMultipleImages},
+		{"other docker name ignored when oci preferred", docWith(dhi, []string{"pkg:docker/other/nginx"}), []string{"oci", "docker"},
+			imageRef{Name: "dhi.io/traefik", Purl: "pkg:oci/dhi.io%2Ftraefik"}, nil},
+		{"no image purl", docWith([]string{"pkg:deb/debian/libc6@2.41"}), []string{"oci", "docker"},
+			imageRef{}, ErrNoImage},
+		{"empty document", &vex.VEX{}, []string{"oci", "docker"}, imageRef{}, ErrNoImage},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := findImage(tt.doc, tt.types)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("findImage() error = %v, want %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("findImage() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+
+	// Subcomponents are packages, never the image.
+	doc := &vex.VEX{Statements: []vex.Statement{{Products: []vex.Product{{
+		Component:     vex.Component{ID: "pkg:golang/example.com/app@1.0"},
+		Subcomponents: []vex.Subcomponent{{Component: vex.Component{ID: "pkg:oci/dhi.io%2Ftraefik"}}},
+	}}}}}
+	if _, err := findImage(doc, []string{"oci"}); !errors.Is(err, ErrNoImage) {
+		t.Errorf("findImage() with image only as subcomponent: error = %v, want ErrNoImage", err)
+	}
+}
+
+func TestConvertStatement(t *testing.T) {
+	opts := DefaultOptions()
+	refs := []string{"image"}
+
+	// First statement of the DHI traefik document (products trimmed; refs are
+	// decided by FromOpenVEX, not by convertStatement).
+	dhi := vex.Statement{
+		ID:            "48182859-437f-4ea1-9be6-bed493ae025f",
+		Vulnerability: vex.Vulnerability{Name: "CVE-2026-126765"},
+		Status:        vex.StatusNotAffected,
+		Justification: vex.InlineMitigationsAlreadyExist,
+		StatusNotes:   "This glibc build includes the upstream fix (BZ #34993)",
+	}
+	got, ok, err := convertStatement(dhi, refs, opts)
+	if err != nil || !ok {
+		t.Fatalf("convertStatement(DHI) = ok %v, err %v; want ok, nil", ok, err)
+	}
+	if got.ID != "CVE-2026-126765" || got.Source == nil || got.Source.Name != "NVD" {
+		t.Errorf("ID/Source = %q/%+v, want CVE-2026-126765/NVD", got.ID, got.Source)
+	}
+	wantAnalysis := cdx.VulnerabilityAnalysis{
+		State:         cdx.IASNotAffected,
+		Justification: cdx.IAJProtectedByMitigatingControl,
+		Detail:        "justification: inline_mitigations_already_exist\nThis glibc build includes the upstream fix (BZ #34993)",
+	}
+	if got.Analysis == nil || *got.Analysis != wantAnalysis {
+		t.Errorf("Analysis = %+v, want %+v", got.Analysis, wantAnalysis)
+	}
+	if got.Affects == nil || len(*got.Affects) != 1 || (*got.Affects)[0].Ref != "image" {
+		t.Errorf("Affects = %+v, want [{Ref: image}]", got.Affects)
+	}
+
+	// affected: no justification or impact_statement allowed (go-vex Validate),
+	// action_statement required; it ends up in detail.
+	aff := vex.Statement{
+		Vulnerability:   vex.Vulnerability{Name: "GHSA-aaaa-bbbb-cccc"},
+		Status:          vex.StatusAffected,
+		StatusNotes:     "reachable via the API",
+		ActionStatement: "  update to 3.7.20  ",
+	}
+	got, ok, err = convertStatement(aff, []string{"a", "b"}, opts)
+	if err != nil || !ok {
+		t.Fatalf("convertStatement(affected) = ok %v, err %v", ok, err)
+	}
+	if got.Source.Name != "GITHUB" || got.Analysis.State != cdx.IASExploitable || got.Analysis.Justification != "" ||
+		got.Analysis.Detail != "reachable via the API\naction: update to 3.7.20" || len(*got.Affects) != 2 {
+		t.Errorf("convertStatement(affected) = %+v, analysis %+v", got, *got.Analysis)
+	}
+
+	// under_investigation: dropped by default, in_triage when included.
+	ui := vex.Statement{Vulnerability: vex.Vulnerability{Name: "CVE-2024-2236"}, Status: vex.StatusUnderInvestigation}
+	if _, ok, err := convertStatement(ui, refs, opts); ok || err != nil {
+		t.Errorf("under_investigation default: ok %v, err %v; want dropped without error", ok, err)
+	}
+	incl := DefaultOptions()
+	incl.IncludeUnderInvestigation = true
+	if got, ok, err := convertStatement(ui, refs, incl); !ok || err != nil || got.Analysis.State != cdx.IASInTriage {
+		t.Errorf("under_investigation included: ok %v, err %v, state %q; want in_triage", ok, err, got.Analysis.State)
+	}
+
+	// Invalid input.
+	for name, tc := range map[string]struct {
+		stmt vex.Statement
+		refs []string
+	}{
+		"no name":        {vex.Statement{Status: vex.StatusNotAffected}, refs},
+		"unknown status": {vex.Statement{Vulnerability: vex.Vulnerability{Name: "CVE-1"}, Status: "maybe"}, refs},
+		"no refs":        {vex.Statement{Vulnerability: vex.Vulnerability{Name: "CVE-1"}, Status: vex.StatusFixed}, nil},
+	} {
+		if _, _, err := convertStatement(tc.stmt, tc.refs, opts); err == nil {
+			t.Errorf("%s: err = nil, want error", name)
+		}
+	}
+}
+
+func ts(s string) *time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return &t
+}
+
+func notAffected(cve, at string, j vex.Justification, ids ...string) vex.Statement {
+	stmt := vex.Statement{
+		Vulnerability: vex.Vulnerability{Name: vex.VulnerabilityID(cve)},
+		Timestamp:     ts(at),
+		Status:        vex.StatusNotAffected,
+		Justification: j,
+	}
+	for _, id := range ids {
+		stmt.Products = append(stmt.Products, vex.Product{Component: vex.Component{ID: id}})
+	}
+	return stmt
+}
+
+func TestFromOpenVEXImageMode(t *testing.T) {
+	const img = "pkg:oci/dhi.io%2Ftraefik"
+	reopened := notAffected("CVE-2026-18508", "2026-08-07T00:00:00Z", "", img)
+	reopened.Status, reopened.Justification = vex.StatusUnderInvestigation, ""
+	doc := &vex.VEX{
+		Metadata: vex.Metadata{ID: "https://dhi.docker.com/vex/vex-1", Version: 390},
+		Statements: []vex.Statement{
+			// Newest first, as in the DHI file: the 11-25 statement must win.
+			notAffected("CVE-2026-107494", "2026-11-25T00:00:00Z", vex.InlineMitigationsAlreadyExist, img),
+			notAffected("CVE-2026-107494", "2026-11-23T00:00:00Z", vex.VulnerableCodeCannotBeControlledByAdversary, img),
+			// Reopened later: the older not_affected must not survive.
+			notAffected("CVE-2026-18508", "2026-08-03T00:00:00Z", vex.InlineMitigationsAlreadyExist, img),
+			reopened,
+			// No image product.
+			notAffected("CVE-2026-1", "2026-01-01T00:00:00Z", vex.ComponentNotPresent, "pkg:deb/debian/libc6@2.41"),
+		},
+	}
+	before := slices.Clone(doc.Statements)
+
+	bom, report, err := FromOpenVEX(doc, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.EqualFunc(before, doc.Statements, func(a, b vex.Statement) bool {
+		return a.Vulnerability.Name == b.Vulnerability.Name && a.Timestamp == b.Timestamp
+	}) {
+		t.Error("FromOpenVEX reordered doc.Statements")
+	}
+
+	want := Report{Statements: 5, Converted: 1, Superseded: 2, SkippedUnderInvestigation: 1, SkippedNoImage: 1}
+	if report != want {
+		t.Errorf("Report = %+v, want %+v", report, want)
+	}
+	mc := bom.Metadata.Component
+	if mc.Name != "dhi.io/traefik" || mc.BOMRef != img || mc.Type != cdx.ComponentTypeContainer {
+		t.Errorf("metadata.component = %+v", *mc)
+	}
+	if bom.Vulnerabilities == nil || len(*bom.Vulnerabilities) != 1 {
+		t.Fatalf("Vulnerabilities = %+v, want one", bom.Vulnerabilities)
+	}
+	v := (*bom.Vulnerabilities)[0]
+	if v.ID != "CVE-2026-107494" || v.Analysis.Justification != cdx.IAJProtectedByMitigatingControl || (*v.Affects)[0].Ref != img {
+		t.Errorf("vulnerability = %+v, analysis %+v", v, *v.Analysis)
+	}
+
+	// Same input, same serial; a new document version changes it.
+	bom2, _, _ := FromOpenVEX(doc, DefaultOptions())
+	if bom.SerialNumber == "" || bom.SerialNumber != bom2.SerialNumber {
+		t.Errorf("serials %q and %q, want equal and set", bom.SerialNumber, bom2.SerialNumber)
+	}
+	doc.Version = 391
+	bom3, _, _ := FromOpenVEX(doc, DefaultOptions())
+	if bom3.SerialNumber == bom.SerialNumber {
+		t.Error("serial unchanged for a new document version")
+	}
+	doc.ID = ""
+	if bom4, _, _ := FromOpenVEX(doc, DefaultOptions()); bom4.SerialNumber != "" {
+		t.Errorf("serial without @id = %q, want empty", bom4.SerialNumber)
+	}
+}
+
+func TestFromOpenVEXComponentMode(t *testing.T) {
+	const (
+		img    = "pkg:oci/dhi.io%2Ftraefik"
+		glibc  = "pkg:deb/debian/glibc@2.41-12"
+		libc6  = "pkg:deb/debian/libc6@2.41-12"
+		bare   = "pkg:deb/debian/glibc-source"
+		golang = "pkg:golang/github.com/docker/cli@29.8.1"
+	)
+	doc := &vex.VEX{Statements: []vex.Statement{
+		// Older statement covers glibc and libc6, newer one only glibc:
+		// the older keeps libc6, the newer gets glibc.
+		notAffected("CVE-2026-2", "2026-01-01T00:00:00Z", vex.ComponentNotPresent, img, glibc, libc6, bare),
+		notAffected("CVE-2026-2", "2026-02-01T00:00:00Z", vex.VulnerableCodeNotPresent, glibc),
+		// Only a versionless package purl left.
+		notAffected("CVE-2026-3", "2026-01-01T00:00:00Z", vex.ComponentNotPresent, img, bare),
+		// Earlier CVE sorts first in the output.
+		notAffected("CVE-2026-1", "2026-01-01T00:00:00Z", vex.ComponentNotPresent, golang, glibc),
+	}}
+	opts := DefaultOptions()
+	opts.Mode = ModeComponent
+
+	bom, report, err := FromOpenVEX(doc, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Report{Statements: 4, Converted: 3, SkippedVersionlessPurls: 2, SkippedNoComponent: 1}
+	if report != want {
+		t.Errorf("Report = %+v, want %+v", report, want)
+	}
+	if bom.Metadata != nil {
+		t.Errorf("metadata = %+v, want none in ModeComponent", *bom.Metadata)
+	}
+
+	var refs []string
+	for _, c := range *bom.Components {
+		refs = append(refs, c.BOMRef)
+	}
+	if want := []string{golang, glibc, libc6}; !slices.Equal(refs, want) {
+		t.Errorf("components = %q, want %q (deduplicated, no image, no versionless)", refs, want)
+	}
+	if c := (*bom.Components)[0]; c.Group != "github.com/docker" || c.Name != "cli" || c.Version != "29.8.1" {
+		t.Errorf("component from purl = %+v", c)
+	}
+
+	// Sorted by CVE, then timestamp. For CVE-2026-2 the older statement keeps
+	// only libc6, because the newer one supersedes it for glibc.
+	type vuln struct {
+		id   string
+		refs []string
+	}
+	var got []vuln
+	for _, v := range *bom.Vulnerabilities {
+		var refs []string
+		for _, a := range *v.Affects {
+			refs = append(refs, a.Ref)
+		}
+		got = append(got, vuln{v.ID, refs})
+	}
+	wantVulns := []vuln{
+		{"CVE-2026-1", []string{golang, glibc}},
+		{"CVE-2026-2", []string{libc6}},
+		{"CVE-2026-2", []string{glibc}},
+	}
+	if !slices.EqualFunc(got, wantVulns, func(a, b vuln) bool { return a.id == b.id && slices.Equal(a.refs, b.refs) }) {
+		t.Errorf("vulnerabilities = %q, want %q", got, wantVulns)
+	}
+}
+
+func TestFromOpenVEXRejectsInvalidStatement(t *testing.T) {
+	doc := &vex.VEX{Statements: []vex.Statement{{
+		Vulnerability: vex.Vulnerability{Name: "CVE-2026-1"},
+		Status:        vex.StatusAffected, // affected requires action_statement
+		Products:      []vex.Product{{Component: vex.Component{ID: "pkg:oci/dhi.io%2Ftraefik"}}},
+	}}}
+	if _, _, err := FromOpenVEX(doc, DefaultOptions()); err == nil || !strings.Contains(err.Error(), "action statement") {
+		t.Errorf("FromOpenVEX() error = %v, want action statement error", err)
+	}
+	if _, _, err := FromOpenVEX(nil, DefaultOptions()); err == nil {
+		t.Error("FromOpenVEX(nil) error = nil, want error")
+	}
+}

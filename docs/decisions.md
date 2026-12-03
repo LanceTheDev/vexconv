@@ -1,0 +1,46 @@
+# Design decisions
+
+Status: **Draft**. The Converter section has not been implemented yet.
+
+## Formats and target
+
+- Input is OpenVEX (parsed with `openvex/go-vex`); output is CycloneDX VEX (`CycloneDX/cyclonedx-go`).
+- The target is Dependency-Track 5.x via `/api/v1/vex`.
+- The library never reads env vars or files. `cmd/openvex2cdx` maps env vars to `Options` with `caarlos0/env/v11`.
+
+## Image identity
+
+- `ModeImage` is the default. The image becomes `metadata.component`, and every `affects[].ref` points to it. DT then applies each statement project-wide.
+- The image name includes the registry (`dhi.io/traefik`). Rules: see `imageFromPurl` in `purl.go`.
+- `ImagePurlTypes` sets the order of preference (default `oci, docker`). Docker purls are recognized, but they only supply the name when no oci purl exists.
+- The purl version (the digest) goes into `metadata.component.version`.
+
+## Purls without a version
+
+- They get no default version such as `latest`. In OpenVEX a versionless purl means "any version", while DT compares versions exactly.
+- In `ModeComponent` they are skipped and counted in `Report.SkippedVersionlessPurls`.
+
+## Converter
+
+| # | Case | Decision |
+|---|------|----------|
+| 1+2 | More than one image in a document | Error if the image purls of the preferred type yield different names. Names are compared only within one type, because docker (`dhi/traefik`) and oci (`dhi.io/traefik`) always differ. Reason: in `ModeImage` every statement applies project-wide, so another image's statement would suppress findings in the wrong project. Several purls for the same image are fine |
+| 3 | `ModeImage`: a statement without an image product | Skip it and count it in `Report.SkippedNoImage` |
+| 4 | `under_investigation` | Drop it by default (`IncludeUnderInvestigation=false`) and count it. Reason: an import overwrites existing analyses in DT, so `in_triage` would reset a manual analysis and unsuppress the finding. See the comment on `Options.IncludeUnderInvestigation` |
+| 5 | `serialNumber` | UUIDv5 derived from the OpenVEX `@id` and `version`, with no timestamp, via `github.com/google/uuid` (`uuid.NewSHA1(uuid.NameSpaceURL, …)`; the Go 1.27 standard library `uuid` package only has v4 and v7). Namespace: URL. Name: `<@id>#<version>`, e.g. `https://dhi.docker.com/vex/vex-05b69a…#390`. Reason: deterministic, and v5 is meant for URL/DNS-style names (`@id` is a URL) |
+| 6 | `analysis.detail` | Combine the original OpenVEX justification, `status_notes`, `impact_statement` and `action_statement` (as `action: …`; required for `affected`, and DT ignores `vulnerability.recommendation`). Ignore aliases for now |
+| 7 | CycloneDX spec version | 1.6. Verified: the DT 5.2.2 `CycloneDxValidator` accepts JSON specVersion 1.2–1.7 |
+
+## Known limitations (revisit later)
+
+- **ModeImage collapses statements for the same CVE across different packages.** OpenVEX statements for the same vulnerability override each other over time. In `ModeImage` everything maps onto the one image, so per vulnerability only the latest statement can count. If a document had separate statements for one CVE on different packages (e.g. `not_affected` for glibc and `affected` for musl), only the newest would apply to the whole image. In the DHI traefik sample all 37 CVEs with several statements cover the same packages, so this doesn't happen there. Not resolved yet; see the discussion on effective statements.
+
+## Possible extensions
+
+- `Options.Image` selector (kept for later): the caller names the target image (e.g. `dhi.io/traefik`). `FromOpenVEX` keeps only statements naming it and counts the rest in `Report`. This makes multi-image documents usable and matches the CronJob's file -> project mapping. Not needed while DHI ships one file per image.
+
+## Vulnerability source
+
+- `SourceByIDPrefix` defaults to `CVE -> NVD` and `GHSA -> GITHUB`. Values must be DT source names (DT 5.2.2: `NVD, GITHUB, VULNDB, OSSINDEX, INTERNAL, OSV, SNYK, CX, JVN, UNKNOWN`).
+- `mapStatus` is a pure mapping. The decision to drop `under_investigation` is made in `convertStatement`.
+- `mapStatus` is a `switch`, not a map. The status mapping follows from the two specs and is not something users configure. A package-level map would be global state that can be changed at runtime. It moves to an `Options` map only if overriding statuses ever becomes a requirement (e.g. `affected -> in_triage`).
