@@ -1,0 +1,6 @@
+# Binary built with `go build ./cmd/openvex2cdx`
+/openvex2cdx
+
+# Test and coverage output
+*.test
+*.out
