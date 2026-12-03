@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
+First release. The API may still change in v0.x versions.
+
 ### Added
 
 - `FromOpenVEX` converts OpenVEX documents to CycloneDX VEX (spec 1.6), tuned for Dependency-Track 5.x.
@@ -15,3 +19,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Reproducible output: UUIDv5 serial number from the OpenVEX `@id` and `version`, no timestamp.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
+
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/LanceTheDev/vexconv/releases/tag/v0.1.0
