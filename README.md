@@ -8,7 +8,7 @@ vexconv converts between VEX (Vulnerability Exploitability eXchange) formats.
 
 It currently implements one direction: **[OpenVEX](https://openvex.dev) → [CycloneDX](https://cyclonedx.org) VEX**, tuned for [Dependency-Track](https://dependencytrack.org) (DT) 5.x. The output is valid CycloneDX that any consumer can read, but the defaults are chosen so DT applies the statements the way their author meant them.
 
-> **Status:** early development, no release yet. The API may change.
+> **Status:** early development (v0.x). The API may change between minor versions.
 
 ## Why
 
