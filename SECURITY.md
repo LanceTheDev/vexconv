@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-vexconv has no releases yet. Security fixes are made on the `main` branch. Once releases exist, only the latest release is supported.
+Only the latest release is supported. Security fixes are published as a new release; older versions are not patched.
 
 ## Reporting a vulnerability
 
