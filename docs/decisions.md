@@ -35,6 +35,10 @@ Status: **Draft**. The Converter section has not been implemented yet.
 
 - **ModeImage collapses statements for the same CVE across different packages.** OpenVEX statements for the same vulnerability override each other over time. In `ModeImage` everything maps onto the one image, so per vulnerability only the latest statement can count. If a document had separate statements for one CVE on different packages (e.g. `not_affected` for glibc and `affected` for musl), only the newest would apply to the whole image. In the DHI traefik sample all 37 CVEs with several statements cover the same packages, so this doesn't happen there. Not resolved yet; see the discussion on effective statements.
 
+## Planned (TODO)
+
+- **Write vulnerability aliases out as separate entries.** DT 5.2.2's importer resolves a vulnerability only by its exact ID (`resolveVulnerability`: source + ID, then ID alone); it doesn't look up aliases. A DT finding stored as `GHSA-…` is therefore not matched by a VEX statement for its alias `CVE-…`, and vice versa. OpenVEX carries aliases in `vulnerability.aliases` (go-vex: `Vulnerability.Aliases`). Idea: emit one CycloneDX vulnerability per name and per alias, each with its own `source` via `SourceByIDPrefix` and the same analysis. Open before implementing: does the DHI sample use `aliases` at all (otherwise alias data would have to come from elsewhere, e.g. OSV); make it the default or an `Options` switch; how to count alias entries in `Report`; how alias entries interact with the latest-statement-per-vulnerability rule (key by name, or by every ID).
+
 ## Possible extensions
 
 - `Options.Image` selector (kept for later): the caller names the target image (e.g. `dhi.io/traefik`). `FromOpenVEX` keeps only statements naming it and counts the rest in `Report`. This makes multi-image documents usable and matches the CronJob's file -> project mapping. Not needed while DHI ships one file per image.
