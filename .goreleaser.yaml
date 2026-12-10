@@ -1,0 +1,71 @@
+# GoReleaser config for vexconv releases, run by .github/workflows/release.yml on v* tags.
+# Local check: goreleaser check && goreleaser build --snapshot --clean
+version: 2
+
+project_name: vexconv
+
+builds:
+  - id: openvex2cdx
+    main: ./cmd/openvex2cdx
+    binary: openvex2cdx
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+    # Reproducible binaries: file times from the commit, not the build machine.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - formats: [tar.gz]
+    name_template: "openvex2cdx_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - CHANGELOG.md
+
+checksum:
+  name_template: checksums.txt
+
+# Container image built with ko: static binary on a minimal base without shell,
+# running as nonroot (65532). Use it with `docker run`, not as a job container.
+kos:
+  - id: openvex2cdx
+    build: openvex2cdx
+    main: ./cmd/openvex2cdx
+    base_image: cgr.dev/chainguard/static
+    repositories:
+      - ghcr.io/lancethedev/vexconv
+    bare: true
+    preserve_import_paths: false
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    tags:
+      - "{{ .Version }}"
+      - latest
+    creation_time: "{{ .CommitTimestamp }}"
+    ko_data_creation_time: "{{ .CommitTimestamp }}"
+    # Overrides the labels inherited from the base image (title, url, vendor, …).
+    labels:
+      org.opencontainers.image.title: openvex2cdx
+      org.opencontainers.image.url: https://github.com/LanceTheDev/vexconv
+      org.opencontainers.image.vendor: LanceTheDev
+      org.opencontainers.image.authors: Lance Dörksen (@LanceTheDev)
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+      org.opencontainers.image.source: https://github.com/LanceTheDev/vexconv
+      org.opencontainers.image.version: "v{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.description: Convert OpenVEX to CycloneDX VEX (openvex2cdx)
+
+# Release notes come from CHANGELOG.md (--release-notes in the release workflow).
+changelog:
+  disable: true

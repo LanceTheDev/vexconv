@@ -1,0 +1,95 @@
+name: Release
+
+# Builds binaries and the container image with GoReleaser on v* tags, publishes the
+# GitHub release and ghcr.io/lancethedev/vexconv, and attests their build provenance.
+# Verify with `gh attestation verify`, see README "Verify a release".
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # GitHub release and assets
+      packages: write # push the image to ghcr.io
+      id-token: write # OIDC token for the Sigstore signing certificate of the attestations
+      attestations: write # store the attestations
+    steps:
+      # Actions are pinned to commit SHAs: this job can publish and sign.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: go test
+        run: go test -race ./...
+
+      # The section "## [<version>]" of CHANGELOG.md becomes the release notes.
+      # A tag without a changelog section fails here, before anything is published.
+      - name: Extract release notes
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          awk -v v="${VERSION#v}" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error::CHANGELOG.md has no section for ${VERSION#v}"
+            exit 1
+          fi
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: GoReleaser
+        id: goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ko adds the pushed multi-arch manifest as a "Docker Manifest" artifact, one per tag,
+      # all with the same digest.
+      - name: Image digest
+        id: image
+        env:
+          ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
+        run: |
+          digest="$(jq -r '[.[] | select(.type == "Docker Manifest") | .extra.Digest] | unique | if length == 1 then .[0] else error("expected one image digest, got \(length)") end' <<< "$ARTIFACTS")"
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::unexpected image digest format: $digest"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Image: \`ghcr.io/lancethedev/vexconv@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Attest binaries
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      - name: Attest image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/lancethedev/vexconv
+          subject-digest: ${{ steps.image.outputs.digest }}
+          push-to-registry: true
+          # Storage records exist only for organization-owned repositories.
+          create-storage-record: false

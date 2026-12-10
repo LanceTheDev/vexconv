@@ -21,11 +21,46 @@ Many vendors publish VEX as OpenVEX, for example the [Docker Hardened Images adv
 
 ## Install
 
-Requires Go 1.27.3 or later (see `go.mod`).
+**Container image** (linux/amd64, linux/arm64), from v0.2.0 on:
+
+```sh
+docker pull ghcr.io/lancethedev/vexconv:<version>   # e.g. 0.2.0, without "v"
+```
+
+The image contains only the static binary on a minimal base without a shell, and runs as nonroot (UID 65532). The input file must be readable for that user, or run the container with your own UID:
+
+```sh
+docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w:ro" -w /w \
+  ghcr.io/lancethedev/vexconv:<version> dhi-traefik.vex.json > dhi-traefik.cdx.json
+```
+
+**Binaries** for Linux and macOS (amd64, arm64) are attached to each [GitHub release](https://github.com/LanceTheDev/vexconv/releases), together with `checksums.txt`.
+
+**From source**, with Go 1.27.3 or later (see `go.mod`):
 
 ```sh
 go install github.com/LanceTheDev/vexconv/cmd/openvex2cdx@latest
 ```
+
+`openvex2cdx --version` prints the version.
+
+### Verify a release
+
+Release images and archives carry a signed [SLSA build provenance](https://slsa.dev) attestation, created by the [release workflow](.github/workflows/release.yml) through [GitHub artifact attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations). Verify them with the [GitHub CLI](https://cli.github.com):
+
+```sh
+# image (also works for a mirror of the same digest in another registry)
+gh attestation verify oci://ghcr.io/lancethedev/vexconv:<version> \
+  --repo LanceTheDev/vexconv \
+  --signer-workflow LanceTheDev/vexconv/.github/workflows/release.yml
+
+# release archive
+gh attestation verify openvex2cdx_<version>_linux_amd64.tar.gz \
+  --repo LanceTheDev/vexconv \
+  --signer-workflow LanceTheDev/vexconv/.github/workflows/release.yml
+```
+
+A successful verification shows that the artifact was built by the release workflow of this repository, from the tagged commit.
 
 ## Usage
 

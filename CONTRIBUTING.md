@@ -39,6 +39,14 @@ go test -race ./...
 - Keep pull requests focused on one change.
 - Add a line to the `Unreleased` section of [CHANGELOG.md](CHANGELOG.md) for user-visible changes.
 
+## Releasing (maintainers)
+
+1. Move the `Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) to a new section `## [x.y.z] - YYYY-MM-DD` and update the compare links at the bottom.
+2. Check the release config locally (optional): `goreleaser check && goreleaser release --snapshot --clean`.
+3. Commit, then tag and push: `git tag vx.y.z && git push origin vx.y.z`.
+
+The [release workflow](.github/workflows/release.yml) runs the tests, builds the binaries and the image, publishes the GitHub release with the changelog section as notes, pushes `ghcr.io/lancethedev/vexconv`, and attests both. It fails before publishing anything if the changelog has no section for the tag.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE).

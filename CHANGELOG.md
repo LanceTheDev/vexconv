@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Container image `ghcr.io/lancethedev/vexconv` (linux/amd64, linux/arm64) and release binaries for Linux and macOS, built with GoReleaser.
+- SLSA build provenance attestations for the image and the release archives, verifiable with `gh attestation verify`.
+- `openvex2cdx --version`.
+
 ## [0.1.0] - 2026-12-03
 
 First release. The API may still change in v0.x versions.
