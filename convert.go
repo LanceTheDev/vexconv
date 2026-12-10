@@ -49,6 +49,16 @@ func FromOpenVEX(doc *vex.VEX, opts Options) (*cdx.BOM, Report, error) {
 	bom := cdx.NewBOM()
 	bom.SerialNumber = serialNumber(doc)
 	stmts := sortedStatements(doc)
+	bom.Metadata = &cdx.Metadata{}
+	if doc.Timestamp != nil {
+		bom.Metadata.Timestamp = doc.Timestamp.Format(time.RFC3339)
+	}
+	if doc.Author != "" {
+		bom.Metadata.Authors = &[]cdx.OrganizationalContact{{Name: doc.Author}}
+	}
+	if doc.AuthorRole != "" {
+		bom.Metadata.Properties = &[]cdx.Property{{Name: "openvex:role", Value: doc.AuthorRole}}
+	}
 
 	var vulns []cdx.Vulnerability
 	var err error
@@ -98,13 +108,13 @@ func convertImageMode(bom *cdx.BOM, doc *vex.VEX, stmts []vex.Statement, opts Op
 	if err != nil {
 		return nil, err
 	}
-	bom.Metadata = &cdx.Metadata{Component: &cdx.Component{
+	bom.Metadata.Component = &cdx.Component{
 		Type:       cdx.ComponentTypeContainer,
 		BOMRef:     img.Purl,
 		Name:       img.Name,
 		Version:    img.Version,
 		PackageURL: img.Purl,
-	}}
+	}
 
 	namesImage := func(stmt vex.Statement) bool {
 		return slices.ContainsFunc(stmt.Products, func(p vex.Product) bool {

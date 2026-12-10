@@ -289,6 +289,65 @@ func TestFromOpenVEXImageMode(t *testing.T) {
 	}
 }
 
+// TestFromOpenVEXDocumentMetadata checks that the document's author, role
+// and timestamp reach metadata in both modes.
+func TestFromOpenVEXDocumentMetadata(t *testing.T) {
+	const img = "pkg:oci/dhi.io%2Ftraefik"
+	const pkg = "pkg:deb/debian/glibc@2.41-12"
+
+	for _, mode := range []Mode{ModeImage, ModeComponent} {
+		t.Run(string(mode), func(t *testing.T) {
+			opts := DefaultOptions()
+			opts.Mode = mode
+
+			t.Run("set", func(t *testing.T) {
+				doc := &vex.VEX{
+					Metadata: vex.Metadata{
+						Author:     "Docker Hardened Images",
+						AuthorRole: "Document Creator",
+						Timestamp:  ts("2026-11-25T10:30:00+02:00"),
+					},
+					Statements: []vex.Statement{
+						notAffected("CVE-2026-1", "2026-11-25T00:00:00Z", vex.ComponentNotPresent, img, pkg),
+					},
+				}
+				bom, _, err := FromOpenVEX(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				md := bom.Metadata
+				if md == nil {
+					t.Fatal("metadata = nil")
+				}
+				// RFC 3339 (CycloneDX date-time) for the same instant; the zone is not checked.
+				if got, err := time.Parse(time.RFC3339, md.Timestamp); err != nil || !got.Equal(*doc.Timestamp) {
+					t.Errorf("metadata.timestamp = %q, want RFC 3339 for %s", md.Timestamp, doc.Timestamp)
+				}
+				if md.Authors == nil || len(*md.Authors) != 1 || (*md.Authors)[0].Name != doc.Author {
+					t.Errorf("metadata.authors = %+v, want one with name %q", md.Authors, doc.Author)
+				}
+				want := []cdx.Property{{Name: "openvex:role", Value: doc.AuthorRole}}
+				if md.Properties == nil || !slices.Equal(*md.Properties, want) {
+					t.Errorf("metadata.properties = %+v, want %+v", md.Properties, want)
+				}
+			})
+
+			t.Run("unset", func(t *testing.T) {
+				doc := &vex.VEX{Statements: []vex.Statement{
+					notAffected("CVE-2026-1", "2026-11-25T00:00:00Z", vex.ComponentNotPresent, img, pkg),
+				}}
+				bom, _, err := FromOpenVEX(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if md := bom.Metadata; md != nil && (md.Timestamp != "" || md.Authors != nil || md.Properties != nil) {
+					t.Errorf("metadata = %+v, want no timestamp, authors or properties", *md)
+				}
+			})
+		})
+	}
+}
+
 func TestFromOpenVEXComponentMode(t *testing.T) {
 	const (
 		img    = "pkg:oci/dhi.io%2Ftraefik"
@@ -318,8 +377,8 @@ func TestFromOpenVEXComponentMode(t *testing.T) {
 	if report != want {
 		t.Errorf("Report = %+v, want %+v", report, want)
 	}
-	if bom.Metadata != nil {
-		t.Errorf("metadata = %+v, want none in ModeComponent", *bom.Metadata)
+	if bom.Metadata != nil && bom.Metadata.Component != nil {
+		t.Errorf("metadata.component = %+v, want none in ModeComponent", *bom.Metadata.Component)
 	}
 
 	var refs []string
