@@ -183,7 +183,9 @@ Every statement must pass OpenVEX validation (via `go-vex`); one invalid stateme
 
 ### Reproducible output
 
-The output has no timestamp, and its `serialNumber` is a UUIDv5 derived from the OpenVEX `@id` and `version`. The same input always produces the same bytes; a new document version produces a new serial number.
+Nothing in the output depends on when or where the conversion runs. `metadata.timestamp` is the OpenVEX document's `timestamp` (omitted if the document has none), not the conversion time, and the `serialNumber` is a UUIDv5 derived from the OpenVEX `@id` and `version`. The same input always produces the same bytes; a new document version produces a new serial number and, usually, a newer timestamp.
+
+The document's `author` goes to `metadata.authors`, and its `role` to the property `openvex:role`.
 
 ## Limitations
 
