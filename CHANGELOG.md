@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Added
+
+- `Options.Image` and `VEXCONV_IMAGE` name the image the document is about, as `registry/repository[@sha256:<digest>]`. Documents without image purls, such as VEX from `docker scout vex get`, apply entirely to that image. In documents that name images, it selects the statements for that image.
+- `ErrImageNotInDocument` when the document names images but not the given one.
+- `openvex2cdx` suggests `VEXCONV_IMAGE` when a document names no image.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added
@@ -29,6 +37,7 @@ First release. The API may still change in v0.x versions.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
 
-[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/LanceTheDev/vexconv/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanceTheDev/vexconv/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LanceTheDev/vexconv/releases/tag/v0.1.0
