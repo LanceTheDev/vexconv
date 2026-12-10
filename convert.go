@@ -20,6 +20,10 @@ var (
 	// ErrMultipleImages is returned in ModeImage when image purls of the
 	// preferred type yield different names.
 	ErrMultipleImages = errors.New("document names more than one image")
+
+	// ErrImageNotInDocument is returned in ModeImage when Options.Image is
+	// set and the document names images, but none of them is Options.Image.
+	ErrImageNotInDocument = errors.New("document does not name Options.Image")
 )
 
 // FromOpenVEX builds a CycloneDX VEX BOM from an OpenVEX document.
@@ -104,7 +108,7 @@ func sortedStatements(doc *vex.VEX) []vex.Statement {
 // convertImageMode sets the image as metadata.component and converts the
 // latest statement per CVE among those that name the image.
 func convertImageMode(bom *cdx.BOM, doc *vex.VEX, stmts []vex.Statement, opts Options, report *Report) ([]cdx.Vulnerability, error) {
-	img, err := findImage(doc, opts.ImagePurlTypes)
+	img, namesImage, err := imageTarget(doc, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -114,12 +118,6 @@ func convertImageMode(bom *cdx.BOM, doc *vex.VEX, stmts []vex.Statement, opts Op
 		Name:       img.Name,
 		Version:    img.Version,
 		PackageURL: img.Purl,
-	}
-
-	namesImage := func(stmt vex.Statement) bool {
-		return slices.ContainsFunc(stmt.Products, func(p vex.Product) bool {
-			return isImagePurl(p.ID, opts.ImagePurlTypes)
-		})
 	}
 
 	// Index of the latest statement per CVE; later entries overwrite.
@@ -257,6 +255,77 @@ func componentFromPurl(id string) (cdx.Component, error) {
 		Version:    p.Version,
 		PackageURL: id,
 	}, nil
+}
+
+// imageTarget returns the image for metadata.component and a predicate for
+// the statements that apply to it (docs/decisions.md #9).
+//
+// Without Options.Image, the image comes from the document (findImage), and a
+// statement applies if it names any image purl.
+//
+// With Options.Image, that image is used, also if the document names one:
+//   - no statement names an image purl: every statement applies (VEX from an
+//     attestation, where the subject identifies the image);
+//   - otherwise only statements with an image purl of the same name apply; if
+//     both carry a digest, the digests must match as well. If no statement
+//     matches, the result is ErrImageNotInDocument with the names found,
+//     instead of an empty VEX that would change nothing in DT unnoticed.
+func imageTarget(doc *vex.VEX, opts Options) (imageRef, func(vex.Statement) bool, error) {
+	imagePurls := func(stmt vex.Statement) []imageRef {
+		var refs []imageRef
+		for _, p := range stmt.Products {
+			if !isImagePurl(p.ID, opts.ImagePurlTypes) {
+				continue
+			}
+			// Validate only allows oci and docker, which imageFromPurl handles.
+			if ref, err := imageFromPurl(p.ID); err == nil {
+				refs = append(refs, ref)
+			}
+		}
+		return refs
+	}
+
+	if opts.Image == "" {
+		img, err := findImage(doc, opts.ImagePurlTypes)
+		namesImage := func(stmt vex.Statement) bool { return len(imagePurls(stmt)) > 0 }
+		return img, namesImage, err
+	}
+
+	img, err := parseImageRef(opts.Image)
+	if err != nil {
+		return imageRef{}, nil, err
+	}
+	matches := func(ref imageRef) bool {
+		return ref.Name == img.Name && (ref.Version == "" || img.Version == "" || ref.Version == img.Version)
+	}
+	namesImage := func(stmt vex.Statement) bool { return slices.ContainsFunc(imagePurls(stmt), matches) }
+
+	// Returns at the first image purl matching Options.Image; collects the others.
+	var otherImages []string
+	for _, stmt := range doc.Statements {
+		for _, ref := range imagePurls(stmt) {
+			if matches(ref) {
+				return img, namesImage, nil
+			}
+			otherImages = append(otherImages, ref.Name+versionSuffix(ref.Version))
+		}
+	}
+	// No match: either the document has no image purls at all (all statements
+	// apply), or it names only other images (error).
+	if len(otherImages) == 0 {
+		return img, func(vex.Statement) bool { return true }, nil
+	}
+	slices.Sort(otherImages)
+	return imageRef{}, nil, fmt.Errorf("%w: want %s, document names %s",
+		ErrImageNotInDocument, img.Name+versionSuffix(img.Version), strings.Join(slices.Compact(otherImages), ", "))
+}
+
+// versionSuffix formats an image version for error messages.
+func versionSuffix(v string) string {
+	if v == "" {
+		return ""
+	}
+	return "@" + v
 }
 
 // findImage returns the image the document is about. imageTypes is the

@@ -82,6 +82,7 @@ Configuration is read from environment variables; unset or empty means the libra
 |---|---|---|
 | `VEXCONV_MODE` | `image` | `image` or `component`, see [Modes](#modes) |
 | `VEXCONV_IMAGE_PURL_TYPES` | `oci,docker` | purl types that identify the image, in order of preference |
+| `VEXCONV_IMAGE` | unset | the image the document is about, `registry/repository[@sha256:<hex>]`; see [Image given by the caller](#image-given-by-the-caller) |
 | `VEXCONV_INCLUDE_UNDER_INVESTIGATION` | `false` | emit `under_investigation` statements as `in_triage` |
 | `VEXCONV_JUSTIFICATIONS` | see [Mapping](#mapping) | per-key overrides, e.g. `inline_mitigations_already_exist=protected_at_runtime` |
 
@@ -144,6 +145,20 @@ The API key needs the `VULNERABILITY_ANALYSIS` permission, and the project must 
 `image` mode fits documents that describe one container image, such as the Docker Hardened Images VEX files, where one DT project corresponds to one image.
 
 The image name includes the registry. For `pkg:oci` purls the name is derived from `repository_url` and the name (`pkg:oci/traefik?repository_url=dhi.io` → `dhi.io/traefik`), and Docker's non-canonical form `pkg:oci/dhi.io%2Ftraefik` is accepted too. A document that names more than one image is rejected.
+
+#### Image given by the caller
+
+Not every OpenVEX document names its image. VEX taken from an attestation, for example with `docker scout vex get`, is bound to one image digest by the attestation's subject; its statements only name packages. Without help such a document fails with `no image product found`. Pass the image with `VEXCONV_IMAGE` (library: `Options.Image`):
+
+```sh
+VEXCONV_IMAGE="dhi.io/traefik@sha256:2c43…" openvex2cdx vex.json > vex.cdx.json
+```
+
+- The reference is `registry/repository`, optionally with `@sha256:<digest>`. Tags are rejected, because a VEX statement holds for one image content. The image becomes `metadata.component` as `pkg:oci/traefik@sha256:2c43…?repository_url=dhi.io%2Ftraefik`.
+- **Document without image purls:** every statement applies to the given image.
+- **Document with image purls:** the given image selects. Statements whose image purl has the same name (and the same digest, if both have one) apply; the others are counted as `SkippedNoImage`. If no statement names the given image, the conversion fails with `ErrImageNotInDocument` and lists the images found, instead of producing an empty VEX that would change nothing in DT. `pkg:docker` purls never match, because they carry no registry.
+
+`VEXCONV_IMAGE` is only valid in `image` mode.
 
 ### Mapping
 

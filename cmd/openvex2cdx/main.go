@@ -7,6 +7,7 @@
 //
 //	VEXCONV_MODE                         image | component
 //	VEXCONV_IMAGE_PURL_TYPES             comma-separated, preference order, e.g. "oci,docker"
+//	VEXCONV_IMAGE                        image the document is about, "registry/repo[@sha256:…]"
 //	VEXCONV_INCLUDE_UNDER_INVESTIGATION  true | false
 //	VEXCONV_JUSTIFICATIONS               per-key overrides, "openvex=cyclonedx,..."
 package main
@@ -62,6 +63,10 @@ func run(args []string) error {
 		return fmt.Errorf("read %s: %w", args[0], err)
 	}
 	bom, report, err := vexconv.FromOpenVEX(doc, opts)
+	if errors.Is(err, vexconv.ErrNoImage) {
+		// The library doesn't know env names, so the hint is added here.
+		return fmt.Errorf("%w; if the image is identified outside the document (e.g. VEX from an attestation), set VEXCONV_IMAGE=registry/repo[@sha256:…]", err)
+	}
 	if err != nil {
 		return err
 	}

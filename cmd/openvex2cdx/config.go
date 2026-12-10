@@ -17,9 +17,11 @@ import (
 // Fields are prefilled from vexconv.DefaultOptions; env.Parse only assigns a
 // field whose variable is set and non-empty, so unset means "keep default".
 type config struct {
-	Mode                      vexconv.Mode `env:"VEXCONV_MODE"`
-	ImagePurlTypes            []string     `env:"VEXCONV_IMAGE_PURL_TYPES"`
-	IncludeUnderInvestigation bool         `env:"VEXCONV_INCLUDE_UNDER_INVESTIGATION"`
+	Mode           vexconv.Mode `env:"VEXCONV_MODE"`
+	ImagePurlTypes []string     `env:"VEXCONV_IMAGE_PURL_TYPES"`
+	// e.g. "dhi.io/traefik@sha256:…" for VEX from an attestation, see vexconv.Options.Image.
+	Image                     string `env:"VEXCONV_IMAGE"`
+	IncludeUnderInvestigation bool   `env:"VEXCONV_INCLUDE_UNDER_INVESTIGATION"`
 	// Per-key overrides, e.g. "inline_mitigations_already_exist=protected_at_runtime".
 	// env.Parse builds a fresh map, so it is merged into the defaults below
 	// rather than prefilled.
@@ -40,6 +42,7 @@ func newOptions() (vexconv.Options, error) {
 
 	opts.Mode = cfg.Mode
 	opts.ImagePurlTypes = cfg.ImagePurlTypes
+	opts.Image = cfg.Image
 	opts.IncludeUnderInvestigation = cfg.IncludeUnderInvestigation
 	maps.Copy(opts.Justifications, cfg.Justifications)
 

@@ -289,6 +289,122 @@ func TestFromOpenVEXImageMode(t *testing.T) {
 	}
 }
 
+// TestFromOpenVEXWithImage covers Options.Image in ModeImage (docs/decisions.md #9).
+func TestFromOpenVEXWithImage(t *testing.T) {
+	const (
+		digestA = "sha256:2c4399fb8b78e49cd5658c02f96184b69d0ac50ff737ccb5d12a8b34544cb764"
+		digestB = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+		pkg     = "pkg:apk/alpine/busybox@1.37.0-r34"
+		traefik = "pkg:oci/dhi.io%2Ftraefik"
+		nginx   = "pkg:oci/dhi.io%2Fnginx"
+	)
+	at := "2026-12-01T00:00:00Z"
+	tests := []struct {
+		name        string
+		image       string
+		stmts       []vex.Statement
+		wantName    string
+		wantVersion string
+		wantReport  Report
+		wantErr     error  // nil: success
+		wantErrText string // substring, checked with wantErr
+	}{
+		{
+			name:  "attestation: only package purls, all statements apply",
+			image: "dhi.io/traefik@" + digestA,
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, pkg),
+				notAffected("CVE-2026-2", at, vex.VulnerableCodeNotPresent, pkg),
+			},
+			wantName: "dhi.io/traefik", wantVersion: digestA,
+			wantReport: Report{Statements: 2, Converted: 2},
+		},
+		{
+			name:  "selector: statements of another image are skipped",
+			image: "dhi.io/traefik",
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, traefik),
+				notAffected("CVE-2026-2", at, vex.ComponentNotPresent, nginx),
+				notAffected("CVE-2026-3", at, vex.ComponentNotPresent, pkg), // no image purl
+			},
+			wantName:   "dhi.io/traefik",
+			wantReport: Report{Statements: 3, Converted: 1, SkippedNoImage: 2},
+		},
+		{
+			name:  "digest in document and option match",
+			image: "dhi.io/traefik@" + digestA,
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, "pkg:oci/traefik@"+digestA+"?repository_url=dhi.io"),
+			},
+			wantName: "dhi.io/traefik", wantVersion: digestA,
+			wantReport: Report{Statements: 1, Converted: 1},
+		},
+		{
+			name:  "digest mismatch",
+			image: "dhi.io/traefik@" + digestB,
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, "pkg:oci/traefik@"+digestA+"?repository_url=dhi.io"),
+			},
+			wantErr: ErrImageNotInDocument, wantErrText: "document names dhi.io/traefik@" + digestA,
+		},
+		{
+			name:  "name mismatch lists the names found",
+			image: "dhi.io/nginx",
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, traefik),
+			},
+			wantErr: ErrImageNotInDocument, wantErrText: "want dhi.io/nginx, document names dhi.io/traefik",
+		},
+		{
+			// docker purls carry no registry, so they never match a full name.
+			name:  "docker purl only",
+			image: "dhi.io/traefik",
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, "pkg:docker/dhi/traefik"),
+			},
+			wantErr: ErrImageNotInDocument, wantErrText: "document names dhi/traefik",
+		},
+		{
+			name:  "without Image, package purls only is still an error",
+			image: "",
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, pkg),
+			},
+			wantErr: ErrNoImage,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := DefaultOptions()
+			opts.Image = tt.image
+			bom, report, err := FromOpenVEX(&vex.VEX{Statements: tt.stmts}, opts)
+
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || !strings.Contains(err.Error(), tt.wantErrText) {
+					t.Fatalf("error = %v, want %v containing %q", err, tt.wantErr, tt.wantErrText)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report != tt.wantReport {
+				t.Errorf("Report = %+v, want %+v", report, tt.wantReport)
+			}
+			mc := bom.Metadata.Component
+			if mc.Name != tt.wantName || mc.Version != tt.wantVersion {
+				t.Errorf("metadata.component = %s@%s, want %s@%s", mc.Name, mc.Version, tt.wantName, tt.wantVersion)
+			}
+			// Every vulnerability must point at metadata.component, so DT applies it project-wide.
+			for _, v := range *bom.Vulnerabilities {
+				if len(*v.Affects) != 1 || (*v.Affects)[0].Ref != mc.BOMRef {
+					t.Errorf("%s affects = %+v, want only %s", v.ID, *v.Affects, mc.BOMRef)
+				}
+			}
+		})
+	}
+}
+
 // TestFromOpenVEXDocumentMetadata checks that the document's author, role
 // and timestamp reach metadata in both modes.
 func TestFromOpenVEXDocumentMetadata(t *testing.T) {

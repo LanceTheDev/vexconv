@@ -1,12 +1,58 @@
 package vexconv
 
 import (
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/package-url/packageurl-go"
 )
+
+// sha256Digest matches a canonical image digest as written in a reference.
+var sha256Digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// parseImageRef parses Options.Image, "registry/repository[@sha256:<hex>]",
+// into the same imageRef an image purl in the document would yield.
+//
+//	dhi.io/traefik@sha256:2c43… -> pkg:oci/traefik@sha256:2c43…?repository_url=dhi.io%2Ftraefik
+//	traefik                     -> pkg:oci/traefik
+//
+// The name is lowercased like oci purl names and taken as given otherwise: no
+// Docker Hub default registry is added, because the name only labels
+// metadata.component. repository_url carries the full name (purl spec form),
+// which imageFromPurl reads back to the same name; a name without "/" needs
+// no repository_url.
+//
+// Rejected: tags (":" in the last path segment; a registry port before the
+// first "/" is fine), digests other than sha256 with 64 lowercase hex digits,
+// and empty path segments.
+func parseImageRef(ref string) (imageRef, error) {
+	name, digest, hasDigest := strings.Cut(ref, "@")
+	if hasDigest && !sha256Digest.MatchString(digest) {
+		return imageRef{}, fmt.Errorf("image %q: digest must be sha256:<64 lowercase hex digits>", ref)
+	}
+	segments := strings.Split(name, "/")
+	if slices.Contains(segments, "") {
+		return imageRef{}, fmt.Errorf("image %q: empty name or path segment", ref)
+	}
+	last := segments[len(segments)-1]
+	if strings.Contains(last, ":") {
+		return imageRef{}, fmt.Errorf("image %q: %w", ref, errImageTag)
+	}
+
+	name = strings.ToLower(name)
+	var qualifiers packageurl.Qualifiers
+	if len(segments) > 1 {
+		qualifiers = packageurl.QualifiersFromMap(map[string]string{"repository_url": name})
+	}
+	purl := packageurl.NewPackageURL(packageurl.TypeOCI, "", strings.ToLower(last), digest, qualifiers, "")
+	return imageRef{Name: name, Version: digest, Purl: purl.ToString()}, nil
+}
+
+// errImageTag explains why Options.Image takes no tag.
+var errImageTag = errors.New("tags are not accepted, a VEX statement holds for one image content; use the repository or repository@sha256:<digest>")
 
 // imageRef identifies the image a VEX document is about. It becomes
 // metadata.component in ModeImage.

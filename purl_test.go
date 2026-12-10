@@ -37,6 +37,56 @@ func TestIsImagePurl(t *testing.T) {
 	}
 }
 
+func TestParseImageRef(t *testing.T) {
+	const digest = "sha256:2c4399fb8b78e49cd5658c02f96184b69d0ac50ff737ccb5d12a8b34544cb764"
+	tests := []struct {
+		ref  string
+		want imageRef
+	}{
+		// packageurl-go leaves ":" unencoded (allowed by the purl spec); "%3A" would parse the same.
+		{"dhi.io/traefik", imageRef{Name: "dhi.io/traefik", Purl: "pkg:oci/traefik?repository_url=dhi.io%2Ftraefik"}},
+		{"dhi.io/traefik@" + digest, imageRef{Name: "dhi.io/traefik", Version: digest,
+			Purl: "pkg:oci/traefik@" + digest + "?repository_url=dhi.io%2Ftraefik"}},
+		// Names are lowercased; a registry port is not a tag.
+		{"DHI.io/Traefik", imageRef{Name: "dhi.io/traefik", Purl: "pkg:oci/traefik?repository_url=dhi.io%2Ftraefik"}},
+		{"registry.example:5000/team/app", imageRef{Name: "registry.example:5000/team/app",
+			Purl: "pkg:oci/app?repository_url=registry.example:5000%2Fteam%2Fapp"}},
+		// No registry is added to a bare name.
+		{"traefik", imageRef{Name: "traefik", Purl: "pkg:oci/traefik"}},
+	}
+	for _, tt := range tests {
+		got, err := parseImageRef(tt.ref)
+		if err != nil {
+			t.Errorf("parseImageRef(%q) error: %v", tt.ref, err)
+			continue
+		}
+		if got != tt.want {
+			t.Errorf("parseImageRef(%q) = %+v, want %+v", tt.ref, got, tt.want)
+		}
+		// The purl must read back to the same image, like a purl from a document.
+		back, err := imageFromPurl(got.Purl)
+		if err != nil || back.Name != got.Name || back.Version != got.Version {
+			t.Errorf("imageFromPurl(%q) = %+v, %v; want Name %q, Version %q", got.Purl, back, err, got.Name, got.Version)
+		}
+	}
+
+	for _, ref := range []string{
+		"",
+		"dhi.io/traefik:3.7.19",               // tag
+		"dhi.io/traefik:3.7.19@" + digest,     // tag and digest
+		"dhi.io/traefik@sha256:2c4399fb",      // short digest
+		"dhi.io/traefik@SHA256:" + digest[7:], // upper-case algorithm
+		"dhi.io/traefik@sha512:" + digest[7:], // other algorithm
+		"dhi.io//traefik",                     // empty segment
+		"dhi.io/traefik/",                     // trailing slash
+		"@" + digest,                          // digest without name
+	} {
+		if got, err := parseImageRef(ref); err == nil {
+			t.Errorf("parseImageRef(%q) = %+v, want error", ref, got)
+		}
+	}
+}
+
 func TestImageFromPurl(t *testing.T) {
 	tests := []struct {
 		id   string

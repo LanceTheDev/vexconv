@@ -31,6 +31,7 @@ Status: **Draft**. The Converter section has not been implemented yet.
 | 6 | `analysis.detail` | Combine the original OpenVEX justification, `status_notes`, `impact_statement` and `action_statement` (as `action: …`; required for `affected`, and DT ignores `vulnerability.recommendation`). Ignore aliases for now |
 | 7 | CycloneDX spec version | 1.6. Verified: the DT 5.2.2 `CycloneDxValidator` accepts JSON specVersion 1.2–1.7 |
 | 8 | Document metadata | Copy the OpenVEX document `timestamp` to `metadata.timestamp` (RFC 3339), `author` to `metadata.authors[].name` and `role` to the property `openvex:role`, in both modes; omit what the document doesn't set. Never use the conversion time. Reason: consumers that receive several converted documents for one image (e.g. several attestations on one digest) can pick the newest by `metadata.timestamp`, and the output stays reproducible |
+| 9 | `Options.Image` (ModeImage only) | Reference `registry/repository[@sha256:<hex>]`; tags, other digest algorithms and empty path segments are rejected, the name is lowercased, no registry is added. Becomes `pkg:oci/<name>@<digest>?repository_url=<full name>` (reads back through `imageFromPurl` to the same name). When set, it is `metadata.component`, also if the document names an image. No image purl in the document: all statements apply (VEX from an attestation, e.g. `docker scout vex get`, where the attestation subject identifies the image). Image purls present: it selects; statements whose image purl has the same name (and digest, if both have one) apply, the rest counts as `SkippedNoImage`; docker purls never match (no registry in the name). No statement matches: `ErrImageNotInDocument` listing the names found, not an empty VEX. Reason: an empty VEX uploads fine and changes nothing in DT, unnoticed. In `ModeComponent` a set `Image` is a validation error |
 
 ## Known limitations (revisit later)
 
@@ -40,9 +41,6 @@ Status: **Draft**. The Converter section has not been implemented yet.
 
 - **Write vulnerability aliases out as separate entries.** DT 5.2.2's importer resolves a vulnerability only by its exact ID (`resolveVulnerability`: source + ID, then ID alone); it doesn't look up aliases. A DT finding stored as `GHSA-…` is therefore not matched by a VEX statement for its alias `CVE-…`, and vice versa. OpenVEX carries aliases in `vulnerability.aliases` (go-vex: `Vulnerability.Aliases`). Idea: emit one CycloneDX vulnerability per name and per alias, each with its own `source` via `SourceByIDPrefix` and the same analysis. Open before implementing: does the DHI sample use `aliases` at all (otherwise alias data would have to come from elsewhere, e.g. OSV); make it the default or an `Options` switch; how to count alias entries in `Report`; how alias entries interact with the latest-statement-per-vulnerability rule (key by name, or by every ID).
 
-## Possible extensions
-
-- `Options.Image` selector (kept for later): the caller names the target image (e.g. `dhi.io/traefik`). `FromOpenVEX` keeps only statements naming it and counts the rest in `Report`. This makes multi-image documents usable and matches the CronJob's file -> project mapping. Not needed while DHI ships one file per image.
 
 ## Vulnerability source
 

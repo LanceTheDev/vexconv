@@ -30,6 +30,9 @@ func TestValidate(t *testing.T) {
 		{"unknown CycloneDX justification", func(o *Options) { o.Justifications[vex.ComponentNotPresent] = "gone" }, "unknown CycloneDX justification"},
 		{"spec 1.3", func(o *Options) { o.SpecVersion = cdx.SpecVersion1_3 }, "SpecVersion"},
 		{"spec unset", func(o *Options) { o.SpecVersion = 0 }, "SpecVersion"},
+		{"image in image mode", func(o *Options) { o.Image = "dhi.io/traefik" }, ""},
+		{"image in component mode", func(o *Options) { o.Mode = ModeComponent; o.Image = "dhi.io/traefik" }, "Image: only used in ModeImage"},
+		{"image with tag", func(o *Options) { o.Image = "dhi.io/traefik:3.7.19" }, "Image: image \"dhi.io/traefik:3.7.19\": tags are not accepted"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

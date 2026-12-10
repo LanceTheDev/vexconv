@@ -36,6 +36,23 @@ type Options struct {
 	// imageFromPurl), e.g. "pkg:oci/dhi.io%2Ftraefik" or "pkg:docker/dhi/traefik".
 	ImagePurlTypes []string
 
+	// Image names the image the document is about, as a reference
+	// "registry/repository[@sha256:<hex>]", e.g. "dhi.io/traefik@sha256:…".
+	// Only used in ModeImage; empty (default) means the document must name
+	// the image itself.
+	//
+	// When set:
+	//   - a document without image purls applies entirely to Image. This is
+	//     the case for VEX taken from an attestation (e.g. `docker scout vex
+	//     get`), where the attestation subject identifies the image and the
+	//     statements only name packages;
+	//   - a document with image purls is filtered: only statements naming
+	//     Image count, the rest is counted in Report.SkippedNoImage.
+	//
+	// Tags are not accepted: a VEX statement holds for one image content, so
+	// the reference names the repository and, optionally, the digest.
+	Image string
+
 	// SourceByIDPrefix maps a vulnerability ID prefix (text before the first
 	// "-") to CycloneDX source.name. DT resolves the vulnerability by
 	// source+ID when the source is known, else by ID across all sources and
@@ -97,7 +114,17 @@ func (o Options) Validate() error {
 		if len(o.ImagePurlTypes) == 0 {
 			errs = append(errs, errors.New("ImagePurlTypes: empty, ModeImage needs at least one type"))
 		}
+		if o.Image != "" {
+			if _, err := parseImageRef(o.Image); err != nil {
+				errs = append(errs, fmt.Errorf("Image: %w", err))
+			}
+		}
 	case ModeComponent:
+		// Rejected rather than ignored: a caller passing an image expects it
+		// to be used.
+		if o.Image != "" {
+			errs = append(errs, errors.New("Image: only used in ModeImage"))
+		}
 	default:
 		errs = append(errs, fmt.Errorf("Mode: unknown value %q (want %q or %q)", o.Mode, ModeImage, ModeComponent))
 	}
