@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Products and subcomponents without a purl in `@id` are identified by `identifiers.purl`, as written by sbom-cve-check (Yocto). `@id` takes precedence when both are set. CPE identifiers are still ignored ([#2](https://github.com/LanceTheDev/vexconv/issues/2)).
+
 ## [0.3.0] - 2026-12-10
 
 ### Added

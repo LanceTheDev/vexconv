@@ -231,9 +231,9 @@ func packageIDs(stmt vex.Statement) []string {
 		}
 	}
 	for _, p := range stmt.Products {
-		add(p.ID)
+		add(productPurl(p.Component))
 		for _, s := range p.Subcomponents {
-			add(s.ID)
+			add(productPurl(s.Component))
 		}
 	}
 	return ids
@@ -274,11 +274,12 @@ func imageTarget(doc *vex.VEX, opts Options) (imageRef, func(vex.Statement) bool
 	imagePurls := func(stmt vex.Statement) []imageRef {
 		var refs []imageRef
 		for _, p := range stmt.Products {
-			if !isImagePurl(p.ID, opts.ImagePurlTypes) {
+			id := productPurl(p.Component)
+			if !isImagePurl(id, opts.ImagePurlTypes) {
 				continue
 			}
 			// Validate only allows oci and docker, which imageFromPurl handles.
-			if ref, err := imageFromPurl(p.ID); err == nil {
+			if ref, err := imageFromPurl(id); err == nil {
 				refs = append(refs, ref)
 			}
 		}
@@ -346,10 +347,11 @@ func findImage(doc *vex.VEX, imageTypes []string) (imageRef, error) {
 		found := false
 		for _, stmt := range doc.Statements {
 			for _, prod := range stmt.Products {
-				if !isImagePurl(prod.ID, []string{typ}) {
+				id := productPurl(prod.Component)
+				if !isImagePurl(id, []string{typ}) {
 					continue
 				}
-				ref, err := imageFromPurl(prod.ID)
+				ref, err := imageFromPurl(id)
 				if err != nil {
 					return imageRef{}, err
 				}

@@ -15,6 +15,12 @@ Status: **Draft**. The Converter section has not been implemented yet.
 - `ImagePurlTypes` sets the order of preference (default `oci, docker`). Docker purls are recognized, but they only supply the name when no oci purl exists.
 - The purl version (the digest) goes into `metadata.component.version`.
 
+## Product purls
+
+- A product's or subcomponent's purl is its `@id` if that parses as a purl, else `identifiers.purl` if that parses, else none (`productPurl` in `purl.go`). Image detection (`findImage`, `Options.Image` selection) and `ModeComponent` use the same rule.
+- `@id` takes precedence when both are set. Reason: `@id` is the component's primary identifier in OpenVEX; `identifiers` is optional.
+- A product without a usable purl is ignored, as before for non-purl `@id`s. Reason: OpenVEX makes `@id` optional, and tools such as sbom-cve-check (Yocto) write only `identifiers` (issue #2). CPE identifiers: see Known limitations.
+
 ## Purls without a version
 
 - They get no default version such as `latest`. In OpenVEX a versionless purl means "any version", while DT compares versions exactly.

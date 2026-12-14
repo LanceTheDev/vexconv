@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/openvex/go-vex/pkg/vex"
 	"github.com/package-url/packageurl-go"
 )
 
@@ -75,6 +76,18 @@ func isImagePurl(id string, types []string) bool {
 	return slices.ContainsFunc(types, func(t string) bool {
 		return strings.EqualFold(t, p.Type)
 	})
+}
+
+// productPurl returns c's @id if it is a purl, else identifiers.purl, else "".
+func productPurl(c vex.Component) string {
+	if _, err := packageurl.FromString(c.ID); err == nil {
+		return c.ID
+	}
+	val := c.Identifiers[vex.PURL]
+	if _, err := packageurl.FromString(val); err == nil {
+		return val
+	}
+	return ""
 }
 
 // imageFromPurl derives the image from one image purl. The name always
