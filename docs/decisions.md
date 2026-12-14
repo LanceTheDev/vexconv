@@ -36,6 +36,7 @@ Status: **Draft**. The Converter section has not been implemented yet.
 ## Known limitations (revisit later)
 
 - **ModeImage collapses statements for the same CVE across different packages.** OpenVEX statements for the same vulnerability override each other over time. In `ModeImage` everything maps onto the one image, so per vulnerability only the latest statement can count. If a document had separate statements for one CVE on different packages (e.g. `not_affected` for glibc and `affected` for musl), only the newest would apply to the whole image. In the DHI traefik sample all 37 CVEs with several statements cover the same packages, so this doesn't happen there. Not resolved yet; see the discussion on effective statements.
+- **CPE identifiers are ignored.** Products and subcomponents identified only by `identifiers.cpe22` or `identifiers.cpe23` are not converted. A statement left without a usable purl counts as `SkippedNoComponent` (`ModeComponent`) or `SkippedNoImage` (`ModeImage` without `Image`). Reasons: components and `affects[].ref` are built from purls (`componentFromPurl`), and CPEs from scanners are often wildcard patterns, not IDs. sbom-cve-check, for example, emits `cpe:2.3:*:*:linux_kernel:…` and `cpe:2.3:*:linux:linux:…` for the same kernel, so they can't serve as a `bom-ref`. Supporting them needs its own design (`component.cpe`, `bom-ref`, whether DT's VEX importer can match on CPE at all; unverified). Not a problem for sbom-cve-check, which also emits a purl product in the same statement (issue #2).
 
 ## Planned (TODO)
 
