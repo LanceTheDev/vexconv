@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
 ### Added
 
 - Products and subcomponents without a purl in `@id` are identified by `identifiers.purl`, as written by sbom-cve-check (Yocto). `@id` takes precedence when both are set. CPE identifiers are still ignored ([#2](https://github.com/LanceTheDev/vexconv/issues/2)).
@@ -41,7 +43,8 @@ First release. The API may still change in v0.x versions.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
 
-[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanceTheDev/vexconv/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanceTheDev/vexconv/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/LanceTheDev/vexconv/releases/tag/v0.1.0
