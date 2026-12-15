@@ -1,6 +1,10 @@
 package vexconv
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/openvex/go-vex/pkg/vex"
+)
 
 func TestIsImagePurl(t *testing.T) {
 	types := []string{"oci", "docker"}
@@ -34,6 +38,37 @@ func TestIsImagePurl(t *testing.T) {
 	// Empty type list recognizes nothing.
 	if isImagePurl("pkg:oci/dhi.io%2Ftraefik", nil) {
 		t.Error("isImagePurl with nil types = true, want false")
+	}
+}
+
+func TestProductPurl(t *testing.T) {
+	const (
+		image = "pkg:oci/dhi.io%2Ftraefik"
+		yocto = "pkg:yocto/core/linux-yocto@6.18.59%2Bgit" // sbom-cve-check, issue #2
+		cpe23 = "cpe:2.3:*:*:linux_kernel:6.18.59:*:*:*:*:*:*:*"
+	)
+	tests := []struct {
+		name string
+		c    vex.Component
+		want string
+	}{
+		{"@id purl", vex.Component{ID: image}, image},
+		{"@id wins over identifiers.purl", vex.Component{ID: image,
+			Identifiers: map[vex.IdentifierType]string{vex.PURL: yocto}}, image},
+		{"no @id, identifiers.purl", vex.Component{
+			Identifiers: map[vex.IdentifierType]string{vex.PURL: yocto}}, yocto},
+		{"@id not a purl, identifiers.purl", vex.Component{ID: "https://example.com/traefik",
+			Identifiers: map[vex.IdentifierType]string{vex.PURL: image}}, image},
+		{"only cpe23", vex.Component{
+			Identifiers: map[vex.IdentifierType]string{vex.CPE23: cpe23}}, ""},
+		{"identifiers.purl not a purl", vex.Component{
+			Identifiers: map[vex.IdentifierType]string{vex.PURL: "not a purl"}}, ""},
+		{"empty component", vex.Component{}, ""},
+	}
+	for _, tt := range tests {
+		if got := productPurl(tt.c); got != tt.want {
+			t.Errorf("%s: productPurl(%+v) = %q, want %q", tt.name, tt.c, got, tt.want)
+		}
 	}
 }
 

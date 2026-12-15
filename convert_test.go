@@ -532,6 +532,106 @@ func TestFromOpenVEXComponentMode(t *testing.T) {
 	}
 }
 
+// byIdentifier builds a component without @id, identified only by one
+// identifiers entry, as sbom-cve-check writes them (issue #2).
+func byIdentifier(typ vex.IdentifierType, value string) vex.Component {
+	return vex.Component{Identifiers: map[vex.IdentifierType]string{typ: value}}
+}
+
+// TestFromOpenVEXIdentifiersPurl covers products and subcomponents that carry
+// their purl in identifiers.purl instead of @id.
+func TestFromOpenVEXIdentifiersPurl(t *testing.T) {
+	const (
+		img   = "pkg:oci/dhi.io%2Ftraefik"
+		yocto = "pkg:yocto/core/linux-yocto@6.18.59%2Bgit"
+		glibc = "pkg:deb/debian/glibc@2.41-12"
+		at    = "2026-12-11T00:40:22Z"
+	)
+
+	t.Run("component mode, sbom-cve-check sample", func(t *testing.T) {
+		// Statement from issue #2: two CPE-only products and one with identifiers.purl.
+		kernel := notAffected("CVE-2021-47658", at, vex.VulnerableCodeNotPresent)
+		kernel.Products = []vex.Product{
+			{Component: byIdentifier(vex.CPE23, "cpe:2.3:*:*:linux_kernel:6.18.59:*:*:*:*:*:*:*")},
+			{Component: byIdentifier(vex.CPE23, "cpe:2.3:*:linux:linux:6.18.59:*:*:*:*:*:*:*")},
+			{Component: byIdentifier(vex.PURL, yocto)},
+		}
+		// Subcomponent identified the same way.
+		sub := notAffected("CVE-2026-1", at, vex.ComponentNotPresent)
+		sub.Products = []vex.Product{{
+			Component:     byIdentifier(vex.PURL, yocto),
+			Subcomponents: []vex.Subcomponent{{Component: byIdentifier(vex.PURL, glibc)}},
+		}}
+		// CPE only: nothing to convert.
+		cpeOnly := notAffected("CVE-2026-2", at, vex.ComponentNotPresent)
+		cpeOnly.Products = []vex.Product{{Component: byIdentifier(vex.CPE23, "cpe:2.3:a:gnu:glibc:2.41:*:*:*:*:*:*:*")}}
+
+		opts := DefaultOptions()
+		opts.Mode = ModeComponent
+		bom, report, err := FromOpenVEX(&vex.VEX{Statements: []vex.Statement{kernel, sub, cpeOnly}}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Report{Statements: 3, Converted: 2, SkippedNoComponent: 1}); report != want {
+			t.Errorf("Report = %+v, want %+v", report, want)
+		}
+		if bom.Components == nil || bom.Vulnerabilities == nil {
+			t.Fatalf("components = %v, vulnerabilities = %v, want both set", bom.Components, bom.Vulnerabilities)
+		}
+		var refs []string
+		for _, c := range *bom.Components {
+			refs = append(refs, c.BOMRef)
+		}
+		if want := []string{yocto, glibc}; !slices.Equal(refs, want) {
+			t.Errorf("components = %q, want %q", refs, want)
+		}
+		for _, v := range *bom.Vulnerabilities {
+			if v.ID == "CVE-2021-47658" && ((*v.Affects)[0].Ref != yocto || len(*v.Affects) != 1) {
+				t.Errorf("CVE-2021-47658 affects = %+v, want only %s", *v.Affects, yocto)
+			}
+		}
+	})
+
+	stmt := notAffected("CVE-2026-1", at, vex.ComponentNotPresent)
+	stmt.Products = []vex.Product{{Component: byIdentifier(vex.PURL, img)}}
+	doc := &vex.VEX{Statements: []vex.Statement{stmt}}
+
+	t.Run("image mode, image from document", func(t *testing.T) {
+		bom, report, err := FromOpenVEX(doc, DefaultOptions())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Report{Statements: 1, Converted: 1}); report != want {
+			t.Errorf("Report = %+v, want %+v", report, want)
+		}
+		if mc := bom.Metadata.Component; mc.Name != "dhi.io/traefik" || mc.BOMRef != img {
+			t.Errorf("metadata.component = %+v", *mc)
+		}
+	})
+
+	t.Run("image mode, Options.Image selects it", func(t *testing.T) {
+		opts := DefaultOptions()
+		opts.Image = "dhi.io/traefik"
+		_, report, err := FromOpenVEX(doc, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Report{Statements: 1, Converted: 1}); report != want {
+			t.Errorf("Report = %+v, want %+v", report, want)
+		}
+	})
+
+	t.Run("image mode, Options.Image names another image", func(t *testing.T) {
+		// Proves the identifiers.purl image is seen: otherwise all statements
+		// would apply to nginx instead of failing.
+		opts := DefaultOptions()
+		opts.Image = "dhi.io/nginx"
+		if _, _, err := FromOpenVEX(doc, opts); !errors.Is(err, ErrImageNotInDocument) || !strings.Contains(err.Error(), "document names dhi.io/traefik") {
+			t.Errorf("error = %v, want %v naming dhi.io/traefik", err, ErrImageNotInDocument)
+		}
+	})
+}
+
 func TestFromOpenVEXRejectsInvalidStatement(t *testing.T) {
 	doc := &vex.VEX{Statements: []vex.Statement{{
 		Vulnerability: vex.Vulnerability{Name: "CVE-2026-1"},

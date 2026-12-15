@@ -142,6 +142,8 @@ The API key needs the `VULNERABILITY_ANALYSIS` permission, and the project must 
 | `image` (default) | the image, written as `metadata.component` | DT applies each statement to every component of the project that has the vulnerability as a finding. Package versions don't matter. |
 | `component` | one `components[]` entry per versioned package purl | DT matches each entry by purl, purl without qualifiers, CPE, SWID or group+name+version. Purls without a version are skipped. |
 
+In both modes, a product's purl is its `@id`, or `identifiers.purl` if `@id` is missing or not a purl. Tools such as sbom-cve-check (Yocto) write only `identifiers`.
+
 `image` mode fits documents that describe one container image, such as the Docker Hardened Images VEX files, where one DT project corresponds to one image.
 
 The image name includes the registry. For `pkg:oci` purls the name is derived from `repository_url` and the name (`pkg:oci/traefik?repository_url=dhi.io` → `dhi.io/traefik`), and Docker's non-canonical form `pkg:oci/dhi.io%2Ftraefik` is accepted too. A document that names more than one image is rejected.
@@ -206,6 +208,7 @@ The document's `author` goes to `metadata.authors`, and its `role` to the proper
 
 - In `image` mode, separate statements for the same vulnerability on different packages collapse: only the newest one counts for the whole image.
 - In `component` mode, package purls without a version are skipped, because DT cannot match them.
+- CPE identifiers (`identifiers.cpe22`, `identifiers.cpe23`) are ignored; a product identified only by CPE is skipped.
 - Only OpenVEX → CycloneDX is implemented.
 
 Design decisions and their reasons are recorded in [docs/decisions.md](docs/decisions.md).
