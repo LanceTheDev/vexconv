@@ -67,5 +67,4 @@ kos:
       org.opencontainers.image.description: Convert OpenVEX to CycloneDX VEX (openvex2cdx)
 
 # Release notes come from CHANGELOG.md (--release-notes in the release workflow).
-changelog:
-  disable: true
+# Do not set changelog.disable: it also skips loading that file.
