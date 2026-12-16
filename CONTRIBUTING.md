@@ -41,9 +41,19 @@ go test -race ./...
 
 ## Releasing (maintainers)
 
-1. Move the `Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) to a new section `## [x.y.z] - YYYY-MM-DD` and update the compare links at the bottom.
+`main` only accepts pull requests with a passing `test` check, so the release commit goes through one too.
+
+1. On a branch `release/vx.y.z`, move the `Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) to a new section `## [x.y.z] - YYYY-MM-DD` and update the compare links at the bottom.
 2. Check the release config locally (optional): `goreleaser check && goreleaser release --snapshot --clean`.
-3. Commit, then tag and push: `git tag vx.y.z && git push origin vx.y.z`.
+3. Commit as `chore(release): vx.y.z`, open a pull request and merge it.
+4. Once CI on `main` has passed, tag the merged commit and push the tag:
+
+   ```sh
+   git switch main && git pull --ff-only
+   git tag vx.y.z && git push origin vx.y.z
+   ```
+
+Never move or delete a published tag: the Go module proxy caches versions permanently. Release a new patch version instead.
 
 The [release workflow](.github/workflows/release.yml) runs the tests, builds the binaries and the image, publishes the GitHub release with the changelog section as notes, pushes `ghcr.io/lancethedev/vexconv`, and attests both. It fails before publishing anything if the changelog has no section for the tag.
 
