@@ -1,0 +1,27 @@
+version: 2
+
+# One grouped PR per ecosystem and month. Major updates get their own PR,
+# because they may need code or workflow changes.
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+      include: scope # build(deps): …
+    groups:
+      go:
+        update-types: [minor, patch]
+
+  # Also updates the SHA pins and version comments in release.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      actions:
+        update-types: [minor, patch]
