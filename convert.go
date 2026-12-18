@@ -35,6 +35,9 @@ var (
 // timestamp wins (statement timestamp, else document timestamp; file order on
 // ties). Vulnerabilities are emitted sorted by CVE, so the output does not
 // depend on the statement order in the file.
+//
+// A vulnerability name without a source in SourceByIDPrefix is replaced by its
+// first alias that has one (see primaryName), before any of the above.
 func FromOpenVEX(doc *vex.VEX, opts Options) (*cdx.BOM, Report, error) {
 	if doc == nil {
 		return nil, Report{}, errors.New("nil document")
@@ -52,7 +55,7 @@ func FromOpenVEX(doc *vex.VEX, opts Options) (*cdx.BOM, Report, error) {
 
 	bom := cdx.NewBOM()
 	bom.SerialNumber = serialNumber(doc)
-	stmts := sortedStatements(doc)
+	stmts := sortedStatements(doc, opts.SourceByIDPrefix)
 	bom.Metadata = &cdx.Metadata{}
 	if doc.Timestamp != nil {
 		bom.Metadata.Timestamp = doc.Timestamp.Format(time.RFC3339)
@@ -95,14 +98,47 @@ func serialNumber(doc *vex.VEX) string {
 // sortedStatements returns a sorted copy of the statements: by CVE, then by
 // timestamp, stable on ties. Sorting a clone keeps doc untouched (go-vex's
 // EffectiveStatement sorts doc.Statements in place).
-func sortedStatements(doc *vex.VEX) []vex.Statement {
+//
+// Names are replaced by primaryName first, so sorting and the
+// latest-statement-per-vulnerability rule work on the ID that is emitted.
+func sortedStatements(doc *vex.VEX, byPrefix map[string]string) []vex.Statement {
 	stmts := slices.Clone(doc.Statements)
+	for i := range stmts {
+		stmts[i].Vulnerability = primaryName(stmts[i].Vulnerability, byPrefix)
+	}
 	var docTime time.Time
 	if doc.Timestamp != nil {
 		docTime = *doc.Timestamp
 	}
 	vex.SortStatements(stmts, docTime)
 	return stmts
+}
+
+// primaryName returns v with its first alias that has a source as Name, and
+// the old Name in that alias's place, if Name itself has no source. Otherwise
+// v is returned unchanged.
+//
+// DHI names vulnerabilities by its own IDs and gives the CVE only as alias:
+//
+//	{"name": "DHI-25zm-wcir-4oua-v7td", "aliases": ["CVE-2026-88831"]}
+//
+// DT 5.2.2 resolves a VEX vulnerability by its exact ID and ignores aliases,
+// so "DHI-…" never matches a finding; "CVE-2026-88831" with source NVD does.
+// The aliases slice is copied, so the caller's document stays untouched.
+func primaryName(v vex.Vulnerability, byPrefix map[string]string) vex.Vulnerability {
+	if sourceFor(string(v.Name), byPrefix) != nil {
+		return v
+	}
+	for i, alias := range v.Aliases {
+		if sourceFor(string(alias), byPrefix) == nil {
+			continue
+		}
+		v.Aliases = slices.Clone(v.Aliases)
+		v.Aliases[i] = v.Name
+		v.Name = alias
+		return v
+	}
+	return v
 }
 
 // convertImageMode sets the image as metadata.component and converts the
@@ -420,9 +456,10 @@ func convertStatement(stmt vex.Statement, refs []string, opts Options) (v cdx.Vu
 }
 
 // analysisDetail keeps what the mapping loses (docs/decisions.md #6): the
-// original OpenVEX justification, status_notes, impact_statement and
-// action_statement, one per line, empty parts left out.
+// vulnerability aliases, the original OpenVEX justification, status_notes,
+// impact_statement and action_statement, one per line, empty parts left out.
 //
+//	aliases: DHI-25zm-wcir-4oua-v7td
 //	justification: inline_mitigations_already_exist
 //	This glibc build includes the upstream fix for …
 //
@@ -431,6 +468,13 @@ func convertStatement(stmt vex.Statement, refs []string, opts Options) (v cdx.Vu
 // ratings, so it goes here to stay visible in DT.
 func analysisDetail(stmt vex.Statement) string {
 	var lines []string
+	if len(stmt.Vulnerability.Aliases) > 0 {
+		aliases := make([]string, len(stmt.Vulnerability.Aliases))
+		for i, a := range stmt.Vulnerability.Aliases {
+			aliases[i] = string(a)
+		}
+		lines = append(lines, "aliases: "+strings.Join(aliases, ", "))
+	}
 	if stmt.Justification != "" {
 		lines = append(lines, "justification: "+string(stmt.Justification))
 	}
