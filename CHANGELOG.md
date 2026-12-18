@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `Options.Image` / `VEXCONV_IMAGE` matches an image in the document by digest alone if both have one. Since 0.4.0, Docker Hardened Images documents failed with `ErrImageNotInDocument` when the given image was a mirror in another registry, because they name the image without a registry (`pkg:oci/busybox@sha256:…` in `identifiers.purl`).
+
 ## [0.4.1] - 2026-12-18
 
 ### Fixed

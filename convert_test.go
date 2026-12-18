@@ -421,6 +421,16 @@ func TestFromOpenVEXWithImage(t *testing.T) {
 			wantReport: Report{Statements: 1, Converted: 1},
 		},
 		{
+			name:  "same digest in another registry",
+			image: "harbor.example.com/dhi.io/traefik@" + digestA,
+			stmts: []vex.Statement{
+				notAffected("CVE-2026-1", at, vex.ComponentNotPresent, "pkg:oci/traefik@"+digestA),
+				notAffected("CVE-2026-2", at, vex.ComponentNotPresent, "pkg:oci/traefik@"+digestB),
+			},
+			wantName: "harbor.example.com/dhi.io/traefik", wantVersion: digestA,
+			wantReport: Report{Statements: 2, Converted: 1, SkippedNoImage: 1},
+		},
+		{
 			name:  "digest mismatch",
 			image: "dhi.io/traefik@" + digestB,
 			stmts: []vex.Statement{
@@ -699,6 +709,32 @@ func TestFromOpenVEXIdentifiersPurl(t *testing.T) {
 		}
 		if want := (Report{Statements: 1, Converted: 1}); report != want {
 			t.Errorf("Report = %+v, want %+v", report, want)
+		}
+	})
+
+	t.Run("image mode, DHI document for a mirrored image", func(t *testing.T) {
+		// As in DHI attestations: @id is a package purl, the image is only in
+		// identifiers.purl of another product, without a registry.
+		const digest = "sha256:e17be932bcc82c6f09260ef1b3fdee593b208567b5e3392824b85cd2b9a3b21d"
+		stmt := notAffected("DHI-25zm-wcir-4oua-v7td", at, vex.ComponentNotPresent, "pkg:deb/dhi/busybox@1.37.0")
+		stmt.Vulnerability.Aliases = []vex.VulnerabilityID{"CVE-2026-88831"}
+		stmt.Products = append(stmt.Products, vex.Product{
+			Component: byIdentifier(vex.PURL, "pkg:oci/busybox@sha256%3A"+strings.TrimPrefix(digest, "sha256:")),
+		})
+		opts := DefaultOptions()
+		opts.Image = "harbor.example.com/dhi.io/busybox@" + digest
+		bom, report, err := FromOpenVEX(&vex.VEX{Statements: []vex.Statement{stmt}}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Report{Statements: 1, Converted: 1}); report != want {
+			t.Errorf("Report = %+v, want %+v", report, want)
+		}
+		if mc := bom.Metadata.Component; mc.Name != "harbor.example.com/dhi.io/busybox" || mc.Version != digest {
+			t.Errorf("metadata.component = %+v", *mc)
+		}
+		if v := (*bom.Vulnerabilities)[0]; v.ID != "CVE-2026-88831" {
+			t.Errorf("vulnerability = %s, want CVE-2026-88831", v.ID)
 		}
 	})
 
