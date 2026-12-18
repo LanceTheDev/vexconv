@@ -1,0 +1,19 @@
+#!/bin/sh
+# Rejects pushing a v* tag whose tagged commit has no CHANGELOG.md section for it.
+# Enable once per clone: git config core.hooksPath .githooks
+status=0
+while read -r _ local_sha remote_ref _; do
+  case "$remote_ref" in refs/tags/v*) ;; *) continue ;; esac
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac # all zeros: tag deletion
+  version="${remote_ref#refs/tags/v}"
+  # Same rule as "Extract release notes" in .github/workflows/release.yml.
+  if ! git show "$local_sha^{commit}:CHANGELOG.md" | awk -v v="$version" '
+    index($0, "## [" v "]") == 1 { found = 1; next }
+    found && /^## \[/ { exit }
+    found { print }
+  ' | grep -q '[^[:space:]]'; then
+    echo "pre-push: CHANGELOG.md at v$version has no section \"## [$version]\" with content" >&2
+    status=1
+  fi
+done
+exit $status
