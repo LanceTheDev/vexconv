@@ -43,6 +43,8 @@ go test -race ./...
 
 `main` only accepts pull requests with a passing `test` check, so the release commit goes through one too.
 
+Enable the git hooks once per clone with `git config core.hooksPath .githooks`. The `pre-push` hook rejects a `v*` tag if [CHANGELOG.md](CHANGELOG.md) has no section for it in the tagged commit.
+
 1. On a branch `release/vx.y.z`, move the `Unreleased` entries in [CHANGELOG.md](CHANGELOG.md) to a new section `## [x.y.z] - YYYY-MM-DD` and update the compare links at the bottom.
 2. Check the release config locally (optional): `goreleaser check && goreleaser release --snapshot --clean`.
 3. Commit as `chore(release): vx.y.z`, open a pull request and merge it.
