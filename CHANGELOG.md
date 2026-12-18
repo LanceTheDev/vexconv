@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
 ### Fixed
 
 - A vulnerability whose name has no source in `SourceByIDPrefix` (e.g. Docker Hardened Images' `DHI-…` IDs) is emitted under its first alias that has one (e.g. `CVE-…` with source `NVD`), so Dependency-Track can match it. The original name appears in `analysis.detail` as `aliases: …`, as do the aliases of all other vulnerabilities.
@@ -47,7 +49,8 @@ First release. The API may still change in v0.x versions.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
 
-[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/LanceTheDev/vexconv/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanceTheDev/vexconv/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/LanceTheDev/vexconv/compare/v0.1.0...v0.2.0
