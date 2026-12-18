@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A vulnerability whose name has no source in `SourceByIDPrefix` (e.g. Docker Hardened Images' `DHI-…` IDs) is emitted under its first alias that has one (e.g. `CVE-…` with source `NVD`), so Dependency-Track can match it. The original name appears in `analysis.detail` as `aliases: …`, as do the aliases of all other vulnerabilities.
+
 ## [0.4.0] - 2026-12-15
 
 ### Added

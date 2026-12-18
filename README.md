@@ -181,9 +181,10 @@ VEXCONV_IMAGE="dhi.io/traefik@sha256:2c43…" openvex2cdx vex.json > vex.cdx.jso
 | `vulnerable_code_cannot_be_controlled_by_adversary` | `requires_environment` |
 | `inline_mitigations_already_exist` | `protected_by_mitigating_control` |
 
-Not all of these are exact equivalents, so `analysis.detail` keeps the original justification together with `status_notes`, `impact_statement` and `action_statement`:
+Not all of these are exact equivalents, so `analysis.detail` keeps the vulnerability aliases and the original justification together with `status_notes`, `impact_statement` and `action_statement`:
 
 ```
+aliases: DHI-25zm-wcir-4oua-v7td
 justification: inline_mitigations_already_exist
 This glibc build includes the upstream fix for …
 ```
@@ -191,6 +192,8 @@ This glibc build includes the upstream fix for …
 `action_statement` goes into `detail` rather than `vulnerability.recommendation` because DT's importer only reads the analysis.
 
 Vulnerability IDs get a CycloneDX `source` by prefix (`CVE` → `NVD`, `GHSA` → `GITHUB`), so DT can resolve them unambiguously.
+
+If a vulnerability's name has no source but one of its aliases has, the first such alias becomes the ID. Docker Hardened Images name vulnerabilities by their own IDs and give the CVE only as alias (`"name": "DHI-25zm-wcir-4oua-v7td", "aliases": ["CVE-2026-88831"]`); DT matches VEX by exact ID and ignores aliases, so the `DHI-…` ID would never match a finding. The original name moves to the aliases and stays visible in `analysis.detail`. Statements are deduplicated by this ID, so a `DHI-…` statement and a later one for its CVE count as the same vulnerability.
 
 ### Statement history
 

@@ -62,6 +62,49 @@ func TestSourceFor(t *testing.T) {
 	}
 }
 
+func TestPrimaryName(t *testing.T) {
+	byPrefix := DefaultOptions().SourceByIDPrefix
+	ids := func(s ...string) []vex.VulnerabilityID {
+		out := make([]vex.VulnerabilityID, len(s))
+		for i, id := range s {
+			out[i] = vex.VulnerabilityID(id)
+		}
+		return out
+	}
+	tests := []struct {
+		name        string
+		in          vex.Vulnerability
+		wantName    string
+		wantAliases []vex.VulnerabilityID
+	}{
+		{"DHI name, CVE alias",
+			vex.Vulnerability{Name: "DHI-25zm-wcir-4oua-v7td", Aliases: ids("CVE-2026-88831")},
+			"CVE-2026-88831", ids("DHI-25zm-wcir-4oua-v7td")},
+		{"first alias with a source wins, order kept",
+			vex.Vulnerability{Name: "DHI-1", Aliases: ids("OSV-1", "GHSA-xxxx-yyyy-zzzz", "CVE-2026-1")},
+			"GHSA-xxxx-yyyy-zzzz", ids("OSV-1", "DHI-1", "CVE-2026-1")},
+		{"name with a source stays",
+			vex.Vulnerability{Name: "CVE-2026-1", Aliases: ids("GHSA-xxxx-yyyy-zzzz")},
+			"CVE-2026-1", ids("GHSA-xxxx-yyyy-zzzz")},
+		{"no alias with a source",
+			vex.Vulnerability{Name: "GO-2026-5932", Aliases: ids("OSV-1")},
+			"GO-2026-5932", ids("OSV-1")},
+		{"no aliases", vex.Vulnerability{Name: "DHI-1"}, "DHI-1", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := slices.Clone(tt.in.Aliases)
+			got := primaryName(tt.in, byPrefix)
+			if string(got.Name) != tt.wantName || !slices.Equal(got.Aliases, tt.wantAliases) {
+				t.Errorf("primaryName() = %s %v, want %s %v", got.Name, got.Aliases, tt.wantName, tt.wantAliases)
+			}
+			if !slices.Equal(tt.in.Aliases, before) {
+				t.Errorf("primaryName() changed the input aliases to %v", tt.in.Aliases)
+			}
+		})
+	}
+}
+
 // docWith builds a document with one statement per product list. Each id
 // becomes a top-level product.
 func docWith(products ...[]string) *vex.VEX {
@@ -286,6 +329,44 @@ func TestFromOpenVEXImageMode(t *testing.T) {
 	doc.ID = ""
 	if bom4, _, _ := FromOpenVEX(doc, DefaultOptions()); bom4.SerialNumber != "" {
 		t.Errorf("serial without @id = %q, want empty", bom4.SerialNumber)
+	}
+}
+
+// TestFromOpenVEXAliasAsID covers DHI documents, which name vulnerabilities
+// by DHI IDs and give the CVE as alias.
+func TestFromOpenVEXAliasAsID(t *testing.T) {
+	const img = "pkg:oci/dhi.io%2Fbusybox"
+	dhi := notAffected("DHI-25zm-wcir-4oua-v7td", "2026-11-20T00:00:00Z", vex.VulnerableCodeNotPresent, img)
+	dhi.Vulnerability.Aliases = []vex.VulnerabilityID{"CVE-2026-88831"}
+	// A later statement under the CVE itself supersedes the DHI one.
+	older := notAffected("DHI-aaaa-bbbb-cccc-dddd", "2026-11-01T00:00:00Z", vex.ComponentNotPresent, img)
+	older.Vulnerability.Aliases = []vex.VulnerabilityID{"CVE-2026-1"}
+	newer := notAffected("CVE-2026-1", "2026-11-02T00:00:00Z", vex.InlineMitigationsAlreadyExist, img)
+	doc := &vex.VEX{Statements: []vex.Statement{dhi, newer, older}}
+
+	bom, report, err := FromOpenVEX(doc, DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Statements[0].Vulnerability.Name != "DHI-25zm-wcir-4oua-v7td" {
+		t.Errorf("FromOpenVEX renamed the input statement to %s", doc.Statements[0].Vulnerability.Name)
+	}
+	if want := (Report{Statements: 3, Converted: 2, Superseded: 1}); report != want {
+		t.Errorf("Report = %+v, want %+v", report, want)
+	}
+	if bom.Vulnerabilities == nil || len(*bom.Vulnerabilities) != 2 {
+		t.Fatalf("Vulnerabilities = %+v, want two", bom.Vulnerabilities)
+	}
+	vulns := *bom.Vulnerabilities
+	if v := vulns[0]; v.ID != "CVE-2026-1" || v.Analysis.Justification != cdx.IAJProtectedByMitigatingControl {
+		t.Errorf("vulnerability 0 = %s, analysis %+v; want CVE-2026-1 from the newer statement", v.ID, *v.Analysis)
+	}
+	v := vulns[1]
+	if v.ID != "CVE-2026-88831" || v.Source == nil || v.Source.Name != "NVD" {
+		t.Errorf("vulnerability 1 = %s, source %+v; want CVE-2026-88831 from NVD", v.ID, v.Source)
+	}
+	if want := "aliases: DHI-25zm-wcir-4oua-v7td\njustification: vulnerable_code_not_present"; v.Analysis.Detail != want {
+		t.Errorf("detail = %q, want %q", v.Analysis.Detail, want)
 	}
 }
 
