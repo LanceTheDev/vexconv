@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-18
+
 ### Fixed
 
 - `Options.Image` / `VEXCONV_IMAGE` matches an image in the document by digest alone if both have one. Since 0.4.0, Docker Hardened Images documents failed with `ErrImageNotInDocument` when the given image was a mirror in another registry, because they name the image without a registry (`pkg:oci/busybox@sha256:…` in `identifiers.purl`).
@@ -53,7 +55,8 @@ First release. The API may still change in v0.x versions.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
 
-[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/LanceTheDev/vexconv/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/LanceTheDev/vexconv/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/LanceTheDev/vexconv/compare/v0.2.0...v0.3.0
