@@ -158,7 +158,7 @@ VEXCONV_IMAGE="dhi.io/traefik@sha256:2c43…" openvex2cdx vex.json > vex.cdx.jso
 
 - The reference is `registry/repository`, optionally with `@sha256:<digest>`. Tags are rejected, because a VEX statement holds for one image content. The image becomes `metadata.component` as `pkg:oci/traefik@sha256:2c43…?repository_url=dhi.io%2Ftraefik`.
 - **Document without image purls:** every statement applies to the given image.
-- **Document with image purls:** the given image selects. Statements whose image purl has the same name (and the same digest, if both have one) apply; the others are counted as `SkippedNoImage`. If no statement names the given image, the conversion fails with `ErrImageNotInDocument` and lists the images found, instead of producing an empty VEX that would change nothing in DT. `pkg:docker` purls never match, because they carry no registry.
+- **Document with image purls:** the given image selects. If both the image purl and the given image have a digest, the statement applies if the digests are equal; the names may differ, so a mirror in another registry works. Otherwise the names must be equal. The other statements are counted as `SkippedNoImage`. If no statement names the given image, the conversion fails with `ErrImageNotInDocument` and lists the images found, instead of producing an empty VEX that would change nothing in DT. `pkg:docker` purls never match by name, because they carry no registry.
 
 `VEXCONV_IMAGE` is only valid in `image` mode.
 

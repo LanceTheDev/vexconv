@@ -302,9 +302,11 @@ func componentFromPurl(id string) (cdx.Component, error) {
 // With Options.Image, that image is used, also if the document names one:
 //   - no statement names an image purl: every statement applies (VEX from an
 //     attestation, where the subject identifies the image);
-//   - otherwise only statements with an image purl of the same name apply; if
-//     both carry a digest, the digests must match as well. If no statement
-//     matches, the result is ErrImageNotInDocument with the names found,
+//   - otherwise only statements with a matching image purl apply. If both
+//     carry a digest, only the digests are compared: a digest identifies the
+//     content, while the name differs for a mirror (DHI writes
+//     "pkg:oci/busybox@sha256:…" without a registry). Without a digest on both
+//     sides, the names must be equal. If no statement matches, the result is ErrImageNotInDocument with the names found,
 //     instead of an empty VEX that would change nothing in DT unnoticed.
 func imageTarget(doc *vex.VEX, opts Options) (imageRef, func(vex.Statement) bool, error) {
 	imagePurls := func(stmt vex.Statement) []imageRef {
@@ -333,7 +335,10 @@ func imageTarget(doc *vex.VEX, opts Options) (imageRef, func(vex.Statement) bool
 		return imageRef{}, nil, err
 	}
 	matches := func(ref imageRef) bool {
-		return ref.Name == img.Name && (ref.Version == "" || img.Version == "" || ref.Version == img.Version)
+		if ref.Version != "" && img.Version != "" {
+			return ref.Version == img.Version
+		}
+		return ref.Name == img.Name
 	}
 	namesImage := func(stmt vex.Statement) bool { return slices.ContainsFunc(imagePurls(stmt), matches) }
 

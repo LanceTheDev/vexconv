@@ -47,7 +47,7 @@ type Options struct {
 	//     get`), where the attestation subject identifies the image and the
 	//     statements only name packages;
 	//   - a document with image purls is filtered: only statements naming
-	//     Image count, the rest is counted in Report.SkippedNoImage.
+	//     Image (same digest, or same name if either has no digest) count, the rest is counted in Report.SkippedNoImage.
 	//
 	// Tags are not accepted: a VEX statement holds for one image content, so
 	// the reference names the repository and, optionally, the digest.
