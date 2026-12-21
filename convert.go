@@ -59,7 +59,8 @@ func FromOpenVEX(doc *vex.VEX, opts Options) (*cdx.BOM, Report, error) {
 	stmts := sortedStatements(doc, opts.SourceByIDPrefix)
 	bom.Metadata = &cdx.Metadata{}
 	// last_updated first: Docker updates the VEX of a digest without
-	// changing timestamp or version (decision #8).
+	// changing timestamp or version (decision #8,
+	// https://github.com/LanceTheDev/vexconv/issues/14).
 	if t := cmp.Or(doc.LastUpdated, doc.Timestamp); t != nil {
 		bom.Metadata.Timestamp = t.Format(time.RFC3339)
 	}
