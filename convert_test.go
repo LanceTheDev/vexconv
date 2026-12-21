@@ -497,7 +497,7 @@ func TestFromOpenVEXWithImage(t *testing.T) {
 }
 
 // TestFromOpenVEXDocumentMetadata checks that the document's author, role
-// and timestamp reach metadata in both modes.
+// and timestamp (last_updated if set) reach metadata in both modes.
 func TestFromOpenVEXDocumentMetadata(t *testing.T) {
 	const img = "pkg:oci/dhi.io%2Ftraefik"
 	const pkg = "pkg:deb/debian/glibc@2.41-12"
@@ -536,6 +536,26 @@ func TestFromOpenVEXDocumentMetadata(t *testing.T) {
 				want := []cdx.Property{{Name: "openvex:role", Value: doc.AuthorRole}}
 				if md.Properties == nil || !slices.Equal(*md.Properties, want) {
 					t.Errorf("metadata.properties = %+v, want %+v", md.Properties, want)
+				}
+			})
+
+			// Docker updates the VEX of a digest without changing timestamp.
+			t.Run("last_updated", func(t *testing.T) {
+				doc := &vex.VEX{
+					Metadata: vex.Metadata{
+						Timestamp:   ts("2026-11-09T00:00:00Z"),
+						LastUpdated: ts("2026-12-21T08:15:00Z"),
+					},
+					Statements: []vex.Statement{
+						notAffected("CVE-2026-1", "2026-11-25T00:00:00Z", vex.ComponentNotPresent, img, pkg),
+					},
+				}
+				bom, _, err := FromOpenVEX(doc, opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got, err := time.Parse(time.RFC3339, bom.Metadata.Timestamp); err != nil || !got.Equal(*doc.LastUpdated) {
+					t.Errorf("metadata.timestamp = %q, want last_updated %s", bom.Metadata.Timestamp, doc.LastUpdated)
 				}
 			})
 
