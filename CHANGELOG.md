@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-21
+
 ### Fixed
 
 - `metadata.timestamp` is the OpenVEX document's `last_updated` if set, otherwise `timestamp` as before. Docker Hardened Images update the VEX of a digest without changing `timestamp` or `version`, so consumers that pick the newest of several converted documents by `metadata.timestamp` saw a tie.
@@ -59,7 +61,8 @@ First release. The API may still change in v0.x versions.
 - `Report` with counts of converted, superseded and skipped statements.
 - `openvex2cdx` command, configured through `VEXCONV_*` environment variables.
 
-[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/LanceTheDev/vexconv/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/LanceTheDev/vexconv/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/LanceTheDev/vexconv/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/LanceTheDev/vexconv/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/LanceTheDev/vexconv/compare/v0.3.0...v0.4.0
