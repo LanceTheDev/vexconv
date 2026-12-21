@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `metadata.timestamp` is the OpenVEX document's `last_updated` if set, otherwise `timestamp` as before. Docker Hardened Images update the VEX of a digest without changing `timestamp` or `version`, so consumers that pick the newest of several converted documents by `metadata.timestamp` saw a tie.
+
 ## [0.4.2] - 2026-12-18
 
 ### Fixed

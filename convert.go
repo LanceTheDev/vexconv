@@ -1,6 +1,7 @@
 package vexconv
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -57,8 +58,10 @@ func FromOpenVEX(doc *vex.VEX, opts Options) (*cdx.BOM, Report, error) {
 	bom.SerialNumber = serialNumber(doc)
 	stmts := sortedStatements(doc, opts.SourceByIDPrefix)
 	bom.Metadata = &cdx.Metadata{}
-	if doc.Timestamp != nil {
-		bom.Metadata.Timestamp = doc.Timestamp.Format(time.RFC3339)
+	// last_updated first: Docker updates the VEX of a digest without
+	// changing timestamp or version (decision #8).
+	if t := cmp.Or(doc.LastUpdated, doc.Timestamp); t != nil {
+		bom.Metadata.Timestamp = t.Format(time.RFC3339)
 	}
 	if doc.Author != "" {
 		bom.Metadata.Authors = &[]cdx.OrganizationalContact{{Name: doc.Author}}

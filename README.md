@@ -203,7 +203,7 @@ Every statement must pass OpenVEX validation (via `go-vex`); one invalid stateme
 
 ### Reproducible output
 
-Nothing in the output depends on when or where the conversion runs. `metadata.timestamp` is the OpenVEX document's `timestamp` (omitted if the document has none), not the conversion time, and the `serialNumber` is a UUIDv5 derived from the OpenVEX `@id` and `version`. The same input always produces the same bytes; a new document version produces a new serial number and, usually, a newer timestamp.
+Nothing in the output depends on when or where the conversion runs. `metadata.timestamp` is the OpenVEX document's `last_updated`, or its `timestamp` if it has no `last_updated` (omitted if it has neither), not the conversion time, and the `serialNumber` is a UUIDv5 derived from the OpenVEX `@id` and `version`. The same input always produces the same bytes; a new document version produces a new serial number and, usually, a newer timestamp. Docker Hardened Images update a document without changing its `version`, so the serial number can stay the same while `last_updated`, and with it `metadata.timestamp`, moves forward.
 
 The document's `author` goes to `metadata.authors`, and its `role` to the property `openvex:role`.
 
